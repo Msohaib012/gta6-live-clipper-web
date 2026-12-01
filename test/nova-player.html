@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- pages-rebuild 2026-12-01 10:31 PKT: v6.97 -->
-<title>Nova Player — v6.97</title>
+<!-- pages-rebuild 2026-12-01 10:56 PKT: v6.98 -->
+<title>Nova Player — v6.98</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,7 +145,8 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
-/* v6.97: v6.96 + fetch+parse subtitle fallback (see applySubsFor) — <track>
+/* v6.98: v6.97 + title-level subtitle cache (captions survive server switches).
+   v6.97: v6.96 + fetch+parse subtitle fallback (see applySubsFor) — <track>
    elements error in real browsers even when the VTT fetch()es 200, so
    captions render from client-parsed cues. v6.96: v6.95 subtitles + crossorigin="anonymous" on VTT tracks (cross-origin
    VTT needs a CORS-mode fetch or cues never parse; hosts send ACAO:*) and
@@ -855,7 +856,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.97"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.98"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1254,6 +1255,7 @@ function probeLane(srv, fresh){
   if (fresh || !PROBE_P[key]) {
     PROBE_P[key] = probeRW(srv).then(function(r){
       PROBE[srv.id] = r;
+      harvestTitleSubs();
       /* v6.72: the cross follows the LAST probe answer too — a lane the
          chain skips on its probe alone (never opened) must still show
          crossed. Any later ok answer lifts it; the chain's fresh
@@ -2034,11 +2036,36 @@ function parseVTT(text){
 }
 function fetchSubCues(url, label, lang){
   if (!url) return;
-  var done = function(cues){ subParsed.push({ label: label, lang: lang, url: url, cues: cues }); syncCue(); };
+  var done = function(cues){
+    var dup = false;
+    for (var d = 0; d < subParsed.length; d++) if (subParsed[d].url === url) { dup = true; break; }
+    if (!dup) subParsed.push({ label: label, lang: lang, url: url, cues: cues });
+    syncCue();
+  };
   if (url in subCueCache) { done(subCueCache[url]); return; }
   fetch(url, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.text(); }).then(function(t){
     var cues = parseVTT(t); subCueCache[url] = cues; done(cues);
   }).catch(function(){ subCueCache[url] = []; done([]); });
+}
+/* v6.98: harvest subtitles from EVERY probed native server for this title,
+   so a caption provided by one server shows on all of them. Idempotent:
+   fetchSubCues caches per URL and dedupes subParsed. Runs on probe answers
+   and on every applySubsFor (probes may resolve after the first play). */
+function harvestTitleSubs(){
+  try {
+    var ids = Object.keys(PROBE || {});
+    for (var i = 0; i < ids.length; i++) {
+      var r = PROBE[ids[i]];
+      if (!r || !r.ok || !r.streams) continue;
+      for (var s = 0; s < r.streams.length; s++) {
+        var subs = r.streams[s].subtitles || r.streams[s].subs || [];
+        for (var j = 0; j < subs.length; j++) {
+          var u = subs[j].url || subs[j].file || "";
+          if (u) fetchSubCues(u, prettyLang(subs[j].label || subs[j].lang || "", subs[j].lang || ""), subs[j].lang || "");
+        }
+      }
+    }
+  } catch (e) {}
 }
 var appliedSubsKey = "";
 function applySubsFor(st){
@@ -2046,7 +2073,14 @@ function applySubsFor(st){
   var key = subs.map(function(x){ return x.url || x.file || ""; }).join("|");
   if (key === appliedSubsKey) return;
   appliedSubsKey = key;
-  subParsed = [];
+  /* v6.98: subParsed is title-level now — never reset per stream, so a
+     caption fetched for one server survives a switch to another. Remember
+     the current selection to restore it on the new server's list. */
+  var prevSel = null;
+  if (selectedSubIdx >= 0) {
+    var _pl = subTracks();
+    if (_pl[selectedSubIdx]) prevSel = { label: _pl[selectedSubIdx].label, lang: _pl[selectedSubIdx].lang };
+  }
   var olds = video.querySelectorAll("track");
   for (var i = 0; i < olds.length; i++) olds[i].remove();
   for (var j = 0; j < subs.length; j++) {
@@ -2063,8 +2097,15 @@ function applySubsFor(st){
     video.appendChild(tr);
     fetchSubCues(tr.src, tr.label, tr.srclang);
   }
-  selectedSubIdx = -1;
-  syncCue();
+  harvestTitleSubs();
+  var restored = false;
+  if (prevSel) {
+    var _nl = subTracks();
+    for (var q = 0; q < _nl.length; q++) {
+      if (_nl[q].label === prevSel.label && _nl[q].lang === prevSel.lang) { selectSub(q); restored = true; break; }
+    }
+  }
+  if (!restored) { selectedSubIdx = -1; syncCue(); }
   refreshSubsBtn();
 }
 /* v6.35: wait state for the deferred hls.js engine (see playPickedStream). */
@@ -2120,7 +2161,11 @@ function playPickedStream(st, pos, autoplay){
       try { video.currentTime = pos; } catch(e){}
       if (autoplay) attemptPlay(); else if (video.readyState >= 2) showSpin(false);
       qualityLabel = "Auto";
-      bindTextTracks(); refreshSettingsIfOpen();
+      bindTextTracks();
+      /* v6.98: a selection made before this HLS instance existed (server
+         switch) must reach the new instance's subtitle track. */
+      try { var _sl = subTracks(); if (selectedSubIdx >= 0 && _sl[selectedSubIdx] && _sl[selectedSubIdx].kind === "hls" && hls) hls.subtitleTrack = _sl[selectedSubIdx].hi; } catch (e) {}
+      refreshSettingsIfOpen();
     });
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, refreshSettingsIfOpen);
     hls.on(Hls.Events.LEVEL_SWITCHED, function(ev, data){
@@ -3100,6 +3145,14 @@ function subTracks(){
       seen[k2] = 1;
       out.push({ label: st.name ? prettyLang(st.name, st.lang || "") : "", lang: st.lang || "", kind: "hls", ti: -1, hi: j, track: null });
     }
+  }
+  /* v6.98: title-cached VTT entries last, so a live track wins on ties. */
+  for (var m = 0; m < subParsed.length; m++) {
+    if (!subParsed[m].cues || !subParsed[m].cues.length) continue;
+    var ck = (subParsed[m].label || "") + "|" + (subParsed[m].lang || "");
+    if (seen[ck]) continue;
+    seen[ck] = 1;
+    out.push({ label: subParsed[m].label || "", lang: subParsed[m].lang || "", kind: "cached", ti: -1, hi: -1, track: null });
   }
   return out;
 }
