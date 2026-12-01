@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.102</title>
+<title>Nova Player — v6.103</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,16 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.103: v6.102 + caption placement follows the rendered picture — in
+   PORTRAIT fullscreen the picture is letterboxed and #cueWrap (fixed,
+   bottom:0) sat at the very bottom of the screen, on the control bar,
+   while the black bar below the picture sat empty. positionCues()
+   measures the video box and the contain-fitted picture inside it: when
+   the black bar below the picture is tall enough, the overlay is pinned
+   just under the picture (top = picture bottom + gap, transform none);
+   otherwise the stylesheet default (bottom-center above the controls,
+   as in landscape) is restored. Recomputed on resize, orientation,
+   fullscreen, metadata and dimension changes. */
 /* v6.102: v6.101 + native subtitles proxied through the Worker — direct
    browser fetches of Prime VTTs (img1 hosts) fail on his phone network
    while the same URLs fetch 200 from desktop/cloud, so native entries
@@ -880,7 +890,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.102"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.103"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2980,6 +2990,7 @@ video.addEventListener("loadedmetadata", function(){
   $("tTotD").textContent = $("tTot").textContent;
   bindTextTracks();
   refreshSettingsIfOpen();
+  positionCues(); /* v6.103: new stream = new picture size */
 });
 video.addEventListener("progress", updateBuffered);
 video.addEventListener("timeupdate", function(){
@@ -3077,6 +3088,7 @@ function unlockOrient(){ try { if (screen.orientation && screen.orientation.unlo
 function syncFsFill(){
   fsFill = !!document.fullscreenElement && window.innerWidth > window.innerHeight;
   applyVideoPrefs();
+  positionCues(); /* v6.103: fullscreen/orientation changes move the picture */
 }
 document.addEventListener("fullscreenchange", function(){
   var fs = !!document.fullscreenElement;
@@ -3085,6 +3097,15 @@ document.addEventListener("fullscreenchange", function(){
 });
 document.addEventListener("webkitfullscreenchange", function(){ syncFsFill(); });
 window.addEventListener("orientationchange", function(){ if (document.fullscreenElement) setTimeout(syncFsFill, 350); });
+/* v6.103: caption placement follows the picture box — recompute whenever
+   the viewport or the video box/dimensions change (rotation, fullscreen
+   transitions, server/quality switches). ResizeObserver on the video
+   element is the catch-all; the resize event fires when intrinsic
+   dimensions change. */
+var __cueRzT = 0;
+window.addEventListener("resize", function(){ clearTimeout(__cueRzT); __cueRzT = setTimeout(positionCues, 120); });
+video.addEventListener("resize", function(){ positionCues(); }); /* deferred lookup: positionCues lives in a later script block */
+try { if (window.ResizeObserver && video) new ResizeObserver(function(){ positionCues(); }).observe(video); } catch (e) {}
 /* double-tap: touch (always when enabled) + mouse dblclick, ±15s */
 var lastTap = 0, lastTapSide = "";
 $("vw").addEventListener("touchstart", function(e){
@@ -3476,6 +3497,39 @@ function bindTextTracks(){
   }
   cueBound = video.textTracks.length > 0;
   refreshSubsBtn();
+}
+/* v6.103: picture-anchored caption placement. cuePlace() is pure math:
+   given the video element box (cw,ch) and the intrinsic video size
+   (vw,vh), object-fit:contain leaves a black bar below the picture of
+   (ch - picH)/2 when the picture is shorter than the box. Bar mode
+   needs room for the caption block plus clearance above the control
+   bar (CUE_BAR_MIN); anything less keeps the stylesheet default. */
+var CUE_BAR_MIN = 90, CUE_BAR_GAP = 10;
+function cuePlace(cw, ch, vw, vh){
+  if (!cw || !ch || !vw || !vh) return null;
+  var s = Math.min(cw / vw, ch / vh);
+  var picH = vh * s;
+  var picBottom = (ch - picH) / 2 + picH;
+  var bar = ch - picBottom;
+  if (bar < CUE_BAR_MIN) return null;
+  return { top: picBottom + CUE_BAR_GAP, bar: bar };
+}
+function positionCues(){
+  try {
+    var wrap = $("cueWrap");
+    if (!wrap || !video) return;
+    var r = video.getBoundingClientRect();
+    var p = cuePlace(r.width, r.height, video.videoWidth, video.videoHeight);
+    if (p) {
+      wrap.style.top = (r.top + p.top) + "px";
+      wrap.style.bottom = "auto";
+      wrap.style.transform = "none";
+    } else {
+      wrap.style.top = "";
+      wrap.style.bottom = "";
+      wrap.style.transform = "";
+    }
+  } catch (e) {}
 }
 function syncCue(){
   /* v6.97: render ONLY the selected track's cues into the custom overlay.
