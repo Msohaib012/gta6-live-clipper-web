@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- pages-rebuild 2026-11-26 13:45 PKT: v6.93 -->
-<title>Nova Player — v6.93</title>
+<!-- pages-rebuild 2026-12-01 08:20 PKT: v6.95 -->
+<title>Nova Player — v6.95</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,14 +145,15 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
-/* v6.20: captions removed from the player (his order) — the cue overlay
-   never renders, and the Subtitles button is gone. Track plumbing stays
-   inert (modes are "hidden"/"disabled", never natively rendered). */
-#cueWrap{display:none}
-#btnSubs{display:none}
-/* v6.32: kill-switch re-applied (lost in the v6.26–v6.29 rollback) — no native
-   caption rendering ever: a DEFAULT=YES subtitle rendition in the HLS master
-   was rendered by Chrome natively on native lanes (Bolt). */
+/* v6.95 (his order 2026-12-01: subtitles from our own servers back in the
+   player): the v6.20/v6.32 kill-switch is PARTLY lifted — the cue overlay
+   renders ONLY the user-selected track, and only via the custom overlay
+   below. Default is Off on every stream (bindTextTracks enforces it, so a
+   DEFAULT=YES HLS rendition can never auto-show). The Subtitles button
+   starts hidden (inline style on the button) and is shown only when a
+   stream actually has tracks (refreshSubsBtn). */
+/* v6.32 kill-switch, KEPT: no native caption rendering ever — the custom
+   overlay is the only render path, so there is never a double caption. */
 video::cue, video::-webkit-media-text-track-display{display:none !important}
 
 /* ===== bottom bar ===== */
@@ -658,7 +659,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
       </div>
       <div class="sp"></div>
       <button class="cbtn" id="btnAudio" aria-label="Audio"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span class="tip">Audio</span></button>
-      <button class="cbtn" id="btnSubs" aria-label="Subtitles"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" key="12ruh7"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg><span class="tip">Subtitles</span></button>
+      <button class="cbtn" id="btnSubs" style="display:none" aria-label="Subtitles"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" key="12ruh7"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg><span class="tip">Subtitles</span></button>
       <button class="cbtn" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg><span class="tip">Settings</span></button>
       <button class="cbtn" id="btnFs" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M17.5858 5H14V3H21V10H19V6.41421L14.7071 10.7071L13.2929 9.29289L17.5858 5ZM3 14H5V17.5858L9.29289 13.2929L10.7071 14.7071L6.41421 19H10V21H3V14Z"/></svg><span class="tip">Fullscreen</span></button>
     </div>
@@ -849,7 +850,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.93"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.95"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1223,6 +1224,13 @@ function probeRW(srv){
   }).then(function(d){
     if (!d) return { ok: false, streams: [], unreachable: true };
     d = stripPreviews(d);
+    /* v6.95: a top-level subtitles/subs array on a streams response is
+       merged into every stream that lacks its own — no current API emits
+       it, but without this it would be silently dropped (latent). */
+    if (d.streams && d.streams.length && (d.subtitles || d.subs)) {
+      var topSubs = d.subtitles || d.subs;
+      d.streams.forEach(function(s){ if (!s.subtitles && !s.subs) s.subtitles = topSubs; });
+    }
     var list = [];
     if (d.streams && d.streams.length) list = d.streams;
     else if (d.url) list = [{ url: d.url, name: d.name || "", quality: d.quality || "", format: d.format || "", subtitles: d.subtitles || d.subs || [] }];
@@ -1637,7 +1645,7 @@ var curServer = null;
    (prettyLang): ISO codes + native-script names -> Roman display names. */
 function prettyLang(name, lang) {
   var l = (lang || '').toLowerCase().split('-')[0];
-  var map = { hi:'Hindi', hin:'Hindi', en:'English', eng:'English', ta:'Tamil', tam:'Tamil', te:'Telugu', tel:'Telugu', ml:'Malayalam', mal:'Malayalam', kn:'Kannada', kan:'Kannada', bn:'Bengali', ben:'Bengali', mr:'Marathi', mar:'Marathi', pa:'Punjabi', pan:'Punjabi', gu:'Gujarati', guj:'Gujarati', ur:'Urdu', urd:'Urdu', es:'Spanish', spa:'Spanish', fr:'French', fra:'French', de:'German', deu:'German', ger:'German', it:'Italian', ita:'Italian', ja:'Japanese', jpn:'Japanese', pt:'Portuguese', por:'Portuguese', tr:'Turkish', tur:'Turkish', cs:'Czech', ces:'Czech', cze:'Czech', hu:'Hungarian', hun:'Hungarian', pl:'Polish', pol:'Polish', ar:'Arabic', ara:'Arabic', ru:'Russian', rus:'Russian', ko:'Korean', kor:'Korean', zh:'Chinese', zho:'Chinese', da:'Danish', dan:'Danish', nl:'Dutch', nld:'Dutch', sv:'Swedish', swe:'Swedish', no:'Norwegian', nor:'Norwegian', fi:'Finnish', fin:'Finnish', el:'Greek', ell:'Greek', th:'Thai', tha:'Thai', id:'Indonesian', ind:'Indonesian', ms:'Malay', msa:'Malay', vi:'Vietnamese', vie:'Vietnamese', fil:'Filipino', uk:'Ukrainian', ukr:'Ukrainian', he:'Hebrew', heb:'Hebrew', fa:'Persian', fas:'Persian', hrv:'Croatian', scr:'Croatian', nob:'Norwegian', nb:'Norwegian', ron:'Romanian', rum:'Romanian' };
+  var map = { hi:'Hindi', hin:'Hindi', en:'English', eng:'English', ta:'Tamil', tam:'Tamil', te:'Telugu', tel:'Telugu', ml:'Malayalam', mal:'Malayalam', kn:'Kannada', kan:'Kannada', bn:'Bengali', ben:'Bengali', mr:'Marathi', mar:'Marathi', pa:'Punjabi', pan:'Punjabi', gu:'Gujarati', guj:'Gujarati', ur:'Urdu', urd:'Urdu', es:'Spanish', spa:'Spanish', fr:'French', fra:'French', de:'German', deu:'German', ger:'German', it:'Italian', ita:'Italian', ja:'Japanese', jpn:'Japanese', pt:'Portuguese', por:'Portuguese', tr:'Turkish', tur:'Turkish', cs:'Czech', ces:'Czech', cze:'Czech', hu:'Hungarian', hun:'Hungarian', pl:'Polish', pol:'Polish', ar:'Arabic', ara:'Arabic', ru:'Russian', rus:'Russian', ko:'Korean', kor:'Korean', zh:'Chinese', zho:'Chinese', da:'Danish', dan:'Danish', nl:'Dutch', nld:'Dutch', sv:'Swedish', swe:'Swedish', no:'Norwegian', nor:'Norwegian', fi:'Finnish', fin:'Finnish', el:'Greek', ell:'Greek', th:'Thai', tha:'Thai', id:'Indonesian', ind:'Indonesian', ms:'Malay', msa:'Malay', vi:'Vietnamese', vie:'Vietnamese', fil:'Filipino', uk:'Ukrainian', ukr:'Ukrainian', he:'Hebrew', heb:'Hebrew', iw:'Hebrew', fa:'Persian', fas:'Persian', hrv:'Croatian', scr:'Croatian', nob:'Norwegian', nb:'Norwegian', ron:'Romanian', rum:'Romanian' };
   if (map[l]) return map[l];
   if (name) {
     var clean = name.replace(/^\s*(\[\d+\]|\d+\.)\s*/, '').trim();
@@ -1669,7 +1677,11 @@ function parseStream(s){
   else if (url.indexOf("/720/") > 0) qual = "720p";
   else if (url.indexOf("/480/") > 0) qual = "480p";
   else if (url.indexOf("/360/") > 0) qual = "360p";
-  return { url: url, lang: prettyLang(lang, lang), qual: qual, name: name, force: !!s.forceHls, format: s.format || "", subs: s.subtitles || s.subs || [] };
+  /* v6.95: normalize subtitle entries — APIs use url (Castle) and some
+     use file; entries without a URL are dropped, never rendered. */
+  var rawSubs = s.subtitles || s.subs || [];
+  var normSubs = rawSubs.map(function(x){ return { url: x.url || x.file || "", lang: x.lang || "", label: x.label || x.name || "" }; }).filter(function(x){ return !!x.url; });
+  return { url: url, lang: prettyLang(lang, lang), qual: qual, name: name, force: !!s.forceHls, format: s.format || "", subs: normSubs };
 }
 
 /* v6.5: server rows are name-only (user order) — no quality kid-rows, no
@@ -1998,7 +2010,7 @@ function attemptPlay(){
 var appliedSubsKey = "";
 function applySubsFor(st){
   var subs = (st && st.subs) || [];
-  var key = subs.map(function(x){ return x.url || ""; }).join("|");
+  var key = subs.map(function(x){ return x.url || x.file || ""; }).join("|");
   if (key === appliedSubsKey) return;
   appliedSubsKey = key;
   var olds = video.querySelectorAll("track");
@@ -2008,12 +2020,13 @@ function applySubsFor(st){
     tr.kind = "subtitles";
     tr.label = prettyLang(subs[j].label || subs[j].lang || "", subs[j].lang || "");
     tr.srclang = subs[j].lang || "";
-    tr.src = subs[j].url;
+    tr.src = subs[j].url || subs[j].file || "";
     tr.addEventListener("load", function(){ bindTextTracks(); refreshSettingsIfOpen(); });
     video.appendChild(tr);
   }
   selectedSubIdx = -1;
   syncCue();
+  refreshSubsBtn();
 }
 /* v6.35: wait state for the deferred hls.js engine (see playPickedStream). */
 var hlsWaitSeq = 0, hlsWaitN = 0;
@@ -2754,11 +2767,17 @@ $("btnBack15").addEventListener("click", function(){ skipBy(-15); });
 $("btnFwd15").addEventListener("click", function(){ skipBy(15); });
 $("btnBack15C").addEventListener("click", function(){ skipBy(-15); });
 $("btnFwd15C").addEventListener("click", function(){ skipBy(15); });
-$("btnFs").addEventListener("click", function(){
+/* v6.94: iPhone fullscreen (his report 14:01 PKT — button dead on iPhone Chrome/Brave): WebKit has no Element.requestFullscreen for arbitrary elements, so fall through to the <video> element's webkitEnterFullscreen on native lanes. Order: standard -> webkit element -> iPhone video fallback. */
+function toggleFullscreen(){
   var el = $("vw");
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (el.requestFullscreen) el.requestFullscreen();
-});
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  if (document.webkitFullscreenElement && document.webkitExitFullscreen) { document.webkitExitFullscreen(); return; }
+  if (el.requestFullscreen) { el.requestFullscreen(); return; }
+  if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); return; }
+  /* iPhone: only the <video> element can go fullscreen, via webkitEnterFullscreen (native lane only; embed lanes keep their own in-player fullscreen button). */
+  if (isNativeLane() && video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); return; }
+}
+$("btnFs").addEventListener("click", toggleFullscreen);
 /* v6.10: fullscreen locks landscape + fills edge-to-edge (live player pattern:
    lock on enter, unlock on exit, Fill in landscape / user Fit otherwise). */
 var fsFill = false;
@@ -2813,7 +2832,7 @@ document.addEventListener("keydown", function(e){
   var tag = (document.activeElement && document.activeElement.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   if (e.code === "Space" || e.key === "k" || e.key === "K") { e.preventDefault(); togglePlay(); }
-  else if (e.key === "f" || e.key === "F") { var el = $("vw"); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); }
+  else if (e.key === "f" || e.key === "F") { toggleFullscreen(); }
   else if (e.key === "m" || e.key === "M") { toggleMute(); }
   else if (e.key === "ArrowRight") { skipBy(15); }
   else if (e.key === "ArrowLeft") { skipBy(-15); }
@@ -3105,6 +3124,11 @@ function selectSub(idx){
   bindTextTracks();
   syncCue();
 }
+/* v6.95: the Subtitles button exists only when the playing stream
+   actually has tracks — API VTT tracks (Prime) or HLS renditions (Bolt). */
+function refreshSubsBtn(){
+  try { var b = $("btnSubs"); if (b) b.style.display = subTracks().length ? "" : "none"; } catch(e){}
+}
 function bindTextTracks(){
   /* Re-runnable: tracks can arrive with the manifest, long after the
      first bind. Each track is bound once (per-track flag). */
@@ -3118,11 +3142,36 @@ function bindTextTracks(){
     tr.__cueBound = true;
     tr.oncuechange = function(){ syncCue(); };
   }
+  /* v6.95: default Off, enforced on every load — nothing selected means
+     no track may render. A DEFAULT=YES HLS rendition must never
+     auto-show (the v6.20 complaint was captions that would not turn
+     off). Selecting a track sets selectedSubIdx, so this never fights
+     a user choice; a fresh stream resets the index in applySubsFor. */
+  if (selectedSubIdx < 0) {
+    for (var k = 0; k < video.textTracks.length; k++) { try { video.textTracks[k].mode = "disabled"; } catch(e){} }
+    if (hls) { try { hls.subtitleTrack = -1; } catch(e){} }
+  }
   cueBound = video.textTracks.length > 0;
+  refreshSubsBtn();
 }
 function syncCue(){
-  /* v6.20: captions removed from the player (his order) — never render. */
-  $("cueBox").textContent = "";
+  /* v6.95: render ONLY the selected track's active cues into the custom
+     overlay. The selected track is the one in mode "hidden" (selectSub
+     sets exactly one; native rendering stays suppressed by CSS, so
+     there is never a double caption). Nothing selected = empty. */
+  var txt = "";
+  if (selectedSubIdx >= 0 && video.textTracks) {
+    for (var i = 0; i < video.textTracks.length; i++) {
+      var tr = video.textTracks[i];
+      if (tr.mode === "hidden" && tr.activeCues) {
+        var parts = [];
+        for (var j = 0; j < tr.activeCues.length; j++) parts.push(tr.activeCues[j].text);
+        txt = parts.join("\n");
+        break;
+      }
+    }
+  }
+  $("cueBox").textContent = txt;
 }
 $("btnAudio").addEventListener("click", function(){ renderAudioSheet(); openPop("audioSheet"); });
 $("btnSubs").addEventListener("click", function(){ renderSubsSheet(); openPop("subsSheet"); });
@@ -3200,6 +3249,7 @@ function sectionBodies(){
   var mi = 0;
   if (hasQuality()) mediaBody += srow("quality", "Quality", qualityLabel, "quality", mi++);
   if (hasAudio()) mediaBody += srow("audio", "Audio", currentAudioLabel(), "audio", mi++);
+  if (hasSubs()) mediaBody += srow("subs", "Subtitles", currentSubLabel(), "subs", mi++);
   if (native) {
     mediaBody += srow("ratio", "Aspect Ratio", aspectMode === "contain" ? "Fit" : aspectMode === "cover" ? "Crop" : "Fill", "aspect", mi++);
     mediaBody += srow("pip", "Picture-in-Picture", "", "pip", mi++);
@@ -3208,6 +3258,7 @@ function sectionBodies(){
   var mediaParts = [];
   if (hasQuality()) mediaParts.push(qualityLabel);
   if (hasAudio()) mediaParts.push(currentAudioLabel() || "Audio");
+  if (hasSubs()) mediaParts.push(currentSubLabel());
   var mediaPrev = mediaParts.length ? mediaParts.join(" · ") : "No tracks";
   /* PLAYBACK: speed + auto-next + double-tap. */
   var playBody = "";
