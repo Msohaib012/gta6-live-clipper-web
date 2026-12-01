@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- pages-rebuild 2026-12-01 10:56 PKT: v6.98 -->
-<title>Nova Player — v6.98</title>
+<!-- pages-rebuild 2026-12-01 11:16 PKT: v6.99 -->
+<title>Nova Player — v6.99</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,7 +145,8 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
-/* v6.98: v6.97 + title-level subtitle cache (captions survive server switches).
+/* v6.99: v6.98 + persistent subtitle preference (survives stopAll resets).
+   v6.98: v6.97 + title-level subtitle cache (captions survive server switches).
    v6.97: v6.96 + fetch+parse subtitle fallback (see applySubsFor) — <track>
    elements error in real browsers even when the VTT fetch()es 200, so
    captions render from client-parsed cues. v6.96: v6.95 subtitles + crossorigin="anonymous" on VTT tracks (cross-origin
@@ -856,7 +857,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.98"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.99"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1925,6 +1926,10 @@ function maybeAdoptDeferred(srvId, r){
 var embedTimer1 = null, embedTimer2 = null, embedTimer3 = null, watchdogArmed = false;
 var EMBED_STUCK_MS = 15000, EMBED_COUNTDOWN_MS = 10000;
 var barsHidden = false, barTimer = null, cueBound = false, selectedSubIdx = -1;
+/* v6.99: the user's chosen subtitle language, kept across stopAll() resets
+   (stopAll wipes selectedSubIdx on every switch/failover). selectSub sets
+   it; Off clears it; applySubsFor restores from it. */
+var wantedSub = null;
 /* v6.97: fetch+parse subtitle fallback — <track> elements go to readyState
    ERROR in real browsers even though the same VTT URL fetch()es 200 with
    ACAO:* (proven 2026-12-01: fodcyy/bhcxy 200 via fetch, <track> rs=3).
@@ -2074,13 +2079,10 @@ function applySubsFor(st){
   if (key === appliedSubsKey) return;
   appliedSubsKey = key;
   /* v6.98: subParsed is title-level now — never reset per stream, so a
-     caption fetched for one server survives a switch to another. Remember
-     the current selection to restore it on the new server's list. */
-  var prevSel = null;
-  if (selectedSubIdx >= 0) {
-    var _pl = subTracks();
-    if (_pl[selectedSubIdx]) prevSel = { label: _pl[selectedSubIdx].label, lang: _pl[selectedSubIdx].lang };
-  }
+     caption fetched for one server survives a switch to another.
+     v6.99: restore from wantedSub — stopAll() already wiped selectedSubIdx
+     on this switch/failover, so reading it here (v6.98) always saw -1. */
+  var prevSel = wantedSub;
   var olds = video.querySelectorAll("track");
   for (var i = 0; i < olds.length; i++) olds[i].remove();
   for (var j = 0; j < subs.length; j++) {
@@ -3196,6 +3198,8 @@ $("subsSheetBody").addEventListener("click", function(e){
 function selectSub(idx){
   selectedSubIdx = idx;
   var list = subTracks();
+  wantedSub = null;
+  if (idx >= 0 && list[idx]) wantedSub = { label: list[idx].label, lang: list[idx].lang };
   var want = idx >= 0 ? list[idx] : null;
   var tt = video.textTracks || [];
   for (var k = 0; k < tt.length; k++) {
