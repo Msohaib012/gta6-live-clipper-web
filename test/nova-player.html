@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.101</title>
+<title>Nova Player — v6.102</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,14 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.102: v6.101 + native subtitles proxied through the Worker — direct
+   browser fetches of Prime VTTs (img1 hosts) fail on his phone network
+   while the same URLs fetch 200 from desktop/cloud, so native entries
+   (English first) rendered nothing on the phone while Worker-fetched
+   OpenSubtitles entries rendered. fetchSubCues and the <track> src now
+   go through GET /api/subvtt (SSRF-guarded: https, img1 allowlist,
+   /subtitle/ path); OS entries still use /api/subfile. Default Off,
+   native-wins, script check, embed lanes and wantedSub unchanged. */
 /* v6.101: v6.100 + LAZY OpenSubtitles lane — /api/subs metadata only lists
    languages in the menu (no VTT downloaded upfront: the eager version
    burned the anonymous download allowance, 406 on every file); each VTT
@@ -872,7 +880,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.101"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.102"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2086,14 +2094,15 @@ function pushSubEntry(label, lang, url, cues, src, epKey){
 }
 function fetchSubCues(url, label, lang){
   if (!url) return;
+  var fetchUrl = proxyVttUrl(url); /* v6.102: native VTTs via Worker proxy; cache keyed by proxied URL, entry keeps the original URL */
   var done = function(cues){
     pushSubEntry(label, lang, url, cues, "native");
     syncCue();
   };
-  if (url in subCueCache) { done(subCueCache[url]); return; }
-  fetch(url, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.text(); }).then(function(t){
-    var cues = parseVTT(t); subCueCache[url] = cues; done(cues);
-  }).catch(function(){ subCueCache[url] = []; done([]); });
+  if (fetchUrl in subCueCache) { done(subCueCache[fetchUrl]); return; }
+  fetch(fetchUrl, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.text(); }).then(function(t){
+    var cues = parseVTT(t); subCueCache[fetchUrl] = cues; done(cues);
+  }).catch(function(){ subCueCache[fetchUrl] = []; done([]); });
 }
 /* v6.98: harvest subtitles from EVERY probed native server for this title,
    so a caption provided by one server shows on all of them. Idempotent:
@@ -2136,6 +2145,19 @@ function subsApiBase(){
   var h = location.hostname || "";
   if (h === "arenaflix-web.hidden-decodes.workers.dev" || /(^|\.)arenaflix\.co\.uk$/.test(h) || h === "arenaflix-pages.pages.dev") return "";
   return "https://arenaflix-web.hidden-decodes.workers.dev";
+}
+/* v6.102: route native VTT fetches through the Worker proxy — direct
+   browser fetches of the img1 subtitle hosts fail on some phone
+   networks. Idempotent: an already-proxied URL passes through, and
+   non-http(s) URLs (data:, blob:) are never proxied. OS entries keep
+   their /api/subfile URLs (already Worker-side) and never call this. */
+function proxyVttUrl(url){
+  try {
+    if (!url || typeof url !== "string") return url;
+    if (url.indexOf("/api/subvtt?url=") >= 0) return url;
+    if (!/^https?:\/\//i.test(url)) return url;
+    return subsApiBase() + "/api/subvtt?url=" + encodeURIComponent(url);
+  } catch (e) { return url; }
 }
 function osTitleKey(){ return MEDIA_TYPE + ":" + MEDIA_TMDB + (MEDIA_TYPE === "tv" ? ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE : ""); }
 function purgeStaleOs(key){
@@ -2269,14 +2291,16 @@ function applySubsFor(st){
     tr.kind = "subtitles";
     tr.label = prettyLang(subs[j].label || subs[j].lang || "", subs[j].lang || "");
     tr.srclang = subs[j].lang || "";
-    tr.src = subs[j].url || subs[j].file || "";
-    /* v6.96: cross-origin VTT (img1 hosts) needs a CORS-mode fetch, else the
-       browser loads the track opaque and cues never parse. Hosts send ACAO:*,
-       so crossorigin="anonymous" is enough — no proxy needed. */
+    var srcUrl = subs[j].url || subs[j].file || "";
+    tr.src = proxyVttUrl(srcUrl); /* v6.102: the track element loads via the Worker proxy too — direct img1 fetches fail on his phone */
+    /* v6.96: cross-origin VTT needs a CORS-mode fetch, else the browser
+       loads the track opaque and cues never parse. v6.102: the proxy
+       returns ACAO for the page origin, so crossorigin="anonymous" plus
+       the proxied src is enough. */
     tr.crossOrigin = "anonymous";
     tr.addEventListener("load", function(){ bindTextTracks(); refreshSettingsIfOpen(); });
     video.appendChild(tr);
-    fetchSubCues(tr.src, tr.label, tr.srclang);
+    fetchSubCues(srcUrl, tr.label, tr.srclang);
   }
   harvestTitleSubs();
   harvestOpenSubs(); /* v6.101: retry the cheap metadata list if the first attempt failed (guarded per episode) */
