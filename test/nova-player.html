@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.100</title>
+<title>Nova Player — v6.101</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,16 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.101: v6.100 + LAZY OpenSubtitles lane — /api/subs metadata only lists
+   languages in the menu (no VTT downloaded upfront: the eager version
+   burned the anonymous download allowance, 406 on every file); each VTT
+   is fetched via /api/subfile only when its language is selected, and the
+   fetched-text script check still runs before any caption renders (a
+   failing/mislabeled track is evicted from the menu). /api/subs order is
+   en/ur/hi first so no priority language is starved. Also fixes the
+   failover restore: applySubsFor re-applies the persistent subtitle
+   choice even when the stream's subs key is unchanged (no-subs lane
+   after a no-subs lane reset the menu to Off). */
 /* v6.100: v6.99 + OpenSubtitles lane — /api/subs lists one file per language
    for the title and /api/subfile returns VTT; entries merge into the
    title-level cache, native VTT wins per language, and a fetched-text
@@ -862,7 +872,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.100"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.101"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2054,7 +2064,9 @@ function canonLang(v){
 /* v6.100: single insert path for parsed subtitle entries. Native VTT wins
    per language: an OpenSubtitles entry is skipped when a native entry with
    cues already covers the language, and a native entry arriving later
-   evicts an OpenSubtitles entry for the same language. */
+   evicts an OpenSubtitles entry for the same language (pending ones too).
+   v6.101: eviction retargets wantedSub onto the native entry, so a
+   selected-then-evicted language keeps its choice instead of going Off. */
 function pushSubEntry(label, lang, url, cues, src, epKey){
   var canon = canonLang(lang);
   for (var d = 0; d < subParsed.length; d++) {
@@ -2065,6 +2077,7 @@ function pushSubEntry(label, lang, url, cues, src, epKey){
         if (e.src !== "os" && e.cues && e.cues.length) return;
         if (e.src === "os") return;
       } else if (e.src === "os" && cues && cues.length) {
+        if (wantedSub && canonLang(wantedSub.lang) === canon) wantedSub = { label: label, lang: lang };
         subParsed.splice(d, 1); d--; continue;
       }
     }
@@ -2104,16 +2117,21 @@ function harvestTitleSubs(){
 }
 /* v6.100: OpenSubtitles lane — every-language captions. On title load,
    /api/subs lists one file per language (the key stays in the Worker and
-   never reaches the browser); each file is fetched as VTT via /api/subfile
-   and merged into the title-level cache. Native VTT wins per language
-   (pushSubEntry). A fetched-text script check drops mislabeled tracks
-   (proven 2026-12-01: the most-downloaded "Hindi" file for Iron Man 1726
-   is English text, 0% Devanagari). Entries are per episode: an episode
-   switch purges stale OpenSubtitles entries. Embed lanes never see the
-   overlay — subTracks() returns [] off native lanes. Default stays Off. */
+   never reaches the browser). v6.101: LAZY — the list yields metadata
+   placeholders only; a language's VTT is fetched via /api/subfile ONLY
+   when the user selects it (ensureOsCues), because the v6.100 eager
+   version downloaded up to 16 VTTs per title view and exhausted the
+   anonymous OpenSubtitles download allowance (406 on every file). The
+   fetched-text script check still runs before any caption renders, and a
+   failing/mislabeled track is evicted from the menu instead of rendering.
+   Entries are per episode: an episode switch purges stale OpenSubtitles
+   entries. Embed lanes never see the overlay — subTracks() returns []
+   off native lanes. Default stays Off. */
 var OS_LANGS = "en,hi,ur,ar,es,fr,de,pt,ru,ta,te,ml,kn,bn,pa,mr,gu,ko,ja,zh,tr,it,nl,pl,sv,da,fi,el,th,id,ms,vi,uk,he,fa,cs,hu,ro";
-var OS_MAX = 16;
 var osKey = "", osStarted = false;
+/* v6.101: languages whose VTT fetch failed or whose text failed the
+   script check, per title key — never re-listed for this title. */
+var osRejected = {};
 function subsApiBase(){
   var h = location.hostname || "";
   if (h === "arenaflix-web.hidden-decodes.workers.dev" || /(^|\.)arenaflix\.co\.uk$/.test(h) || h === "arenaflix-pages.pages.dev") return "";
@@ -2149,6 +2167,48 @@ function restoreWantedSub(){
     for (var q = 0; q < list.length; q++) if (list[q].label === wantedSub.label && list[q].lang === wantedSub.lang) { selectSub(q); break; }
   } catch (e) {}
 }
+/* v6.101: fetch one language's VTT on selection only. The entry stays
+   listed (pending) until its cues arrive; syncCue picks the cues up on
+   the next timeupdate once they land. A failed fetch, empty file, or
+   script-check failure evicts the entry from the menu — a mislabeled
+   track never renders — and the selection falls back to Off. */
+function ensureOsCues(want){
+  try {
+    var url = want && want.url;
+    if (!url) return;
+    var ent = null;
+    for (var i = 0; i < subParsed.length; i++) if (subParsed[i].url === url) { ent = subParsed[i]; break; }
+    if (!ent || (ent.cues && ent.cues.length)) return;
+    if (ent.fetching) return;
+    if (url in subCueCache && subCueCache[url] && subCueCache[url].length) { ent.cues = subCueCache[url]; ent.pending = false; syncCue(); refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {} return; }
+    ent.fetching = true;
+    fetch(url, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.text(); }).then(function(t){
+      var cues = parseVTT(t);
+      ent.fetching = false;
+      if (cues.length && osTextMatches(cues, ent.lang)) {
+        subCueCache[url] = cues; ent.cues = cues; ent.pending = false;
+        syncCue(); refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {}
+        if (wantedSub && canonLang(wantedSub.lang) === canonLang(ent.lang)) restoreWantedSub();
+      } else evictOsEntry(url, ent);
+    }).catch(function(){
+      ent.fetching = false;
+      evictOsEntry(url, ent);
+    });
+  } catch (e) {}
+}
+/* Shared eviction for a failed/mislabeled OpenSubtitles entry: drop it
+   from the menu, remember the rejection for this title, and fall back
+   to Off only if it was the chosen language. */
+function evictOsEntry(url, ent){
+  try {
+    subCueCache[url] = [];
+    osRejected[osTitleKey() + "|" + canonLang(ent.lang)] = 1;
+    for (var d = 0; d < subParsed.length; d++) if (subParsed[d].url === url) { subParsed.splice(d, 1); break; }
+    if (wantedSub && canonLang(wantedSub.lang) === canonLang(ent.lang)) { wantedSub = null; selectedSubIdx = -1; }
+    else if (wantedSub) { selectedSubIdx = -1; restoreWantedSub(); }
+    syncCue(); refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {}
+  } catch (e) {}
+}
 function harvestOpenSubs(){
   try {
     var key = osTitleKey();
@@ -2160,29 +2220,19 @@ function harvestOpenSubs(){
     if (MEDIA_TYPE === "tv") u += "&season_number=" + MEDIA_SEASON + "&episode_number=" + MEDIA_EPISODE;
     fetch(u, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function(d){
       var subs = (d && d.subs) || [];
-      var n = 0;
-      var next = function(idx){
-        if (idx >= subs.length || n >= OS_MAX) { refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {} restoreWantedSub(); return; }
+      for (var idx = 0; idx < subs.length; idx++) {
         var s = subs[idx];
         var lang = s.lang || "";
         var canon = canonLang(lang);
-        var skip = false;
-        for (var k = 0; k < subParsed.length; k++) { var e2 = subParsed[k]; if (e2.src !== "os" && canonLang(e2.lang) === canon && e2.cues && e2.cues.length) { skip = true; break; } }
-        if (skip) { next(idx + 1); return; }
+        if (!canon || osRejected[key + "|" + canon]) continue;
+        var covered = false;
+        for (var k = 0; k < subParsed.length; k++) { var e2 = subParsed[k]; if (canonLang(e2.lang) === canon && ((e2.src !== "os" && e2.cues && e2.cues.length) || e2.src === "os")) { covered = true; break; } }
+        if (covered) continue;
         var furl = base + "/api/subfile?file_id=" + s.file_id;
-        var cached = furl in subCueCache ? subCueCache[furl] : null;
-        if (cached) {
-          if (cached.length && osTextMatches(cached, lang)) { pushSubEntry(prettyLang("", lang), lang, furl, cached, "os", key); n++; syncCue(); refreshSubsBtn(); restoreWantedSub(); }
-          next(idx + 1); return;
-        }
-        fetch(furl, { mode: "cors", credentials: "omit" }).then(function(r2){ if (!r2.ok) throw new Error("http " + r2.status); return r2.text(); }).then(function(t){
-          var cues = parseVTT(t);
-          if (cues.length && osTextMatches(cues, lang)) { subCueCache[furl] = cues; pushSubEntry(prettyLang("", lang), lang, furl, cues, "os", key); n++; syncCue(); refreshSubsBtn(); restoreWantedSub(); }
-          else subCueCache[furl] = [];
-          next(idx + 1);
-        }).catch(function(){ subCueCache[furl] = []; next(idx + 1); });
-      };
-      next(0);
+        pushSubEntry(prettyLang("", lang), lang, furl, null, "os", key);
+        for (var m = 0; m < subParsed.length; m++) if (subParsed[m].url === furl) { subParsed[m].pending = true; subParsed[m].fileId = s.file_id; break; }
+      }
+      refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {} restoreWantedSub();
     }).catch(function(){ osStarted = false; });
   } catch (e) {}
 }
@@ -2190,7 +2240,22 @@ var appliedSubsKey = "";
 function applySubsFor(st){
   var subs = (st && st.subs) || [];
   var key = subs.map(function(x){ return x.url || x.file || ""; }).join("|");
-  if (key === appliedSubsKey) return;
+  if (key === appliedSubsKey) {
+    /* v6.101: a same-subs re-apply (e.g. failover onto a lane whose
+       stream carries no subs, after a no-subs lane already set the key)
+       must still restore the persistent choice — stopAll() wiped the
+       index and nothing else re-selects it. This was the Prime→Bolt
+       fail→Arenaflix reset: the key stayed "" across both attempts. */
+    harvestOpenSubs();
+    if (selectedSubIdx < 0 && wantedSub) {
+      var _rl = subTracks();
+      for (var _rq = 0; _rq < _rl.length; _rq++) {
+        if (_rl[_rq].label === wantedSub.label && _rl[_rq].lang === wantedSub.lang) { selectSub(_rq); break; }
+      }
+    }
+    refreshSubsBtn();
+    return;
+  }
   appliedSubsKey = key;
   /* v6.98: subParsed is title-level now — never reset per stream, so a
      caption fetched for one server survives a switch to another.
@@ -2214,6 +2279,7 @@ function applySubsFor(st){
     fetchSubCues(tr.src, tr.label, tr.srclang);
   }
   harvestTitleSubs();
+  harvestOpenSubs(); /* v6.101: retry the cheap metadata list if the first attempt failed (guarded per episode) */
   var restored = false;
   if (prevSel) {
     var _nl = subTracks();
@@ -2541,7 +2607,7 @@ function failoverFrom(failedId, why){
   openPlayer(next, false);
 }
 function openPlayer(srvId, manual){
-  harvestOpenSubs(); /* v6.100: OpenSubtitles fetch starts on title load (guarded per episode) */
+  harvestOpenSubs(); /* v6.101: OpenSubtitles metadata list starts on title load (guarded per episode); VTTs fetch only on selection */
   if (manual) chainActive = false; /* a manual pick ends the auto chain */
   /* v6.33: adopt a launcher preload for this server when present — the
      stream is already loading/buffered, so no second load happens. */
@@ -3243,6 +3309,20 @@ function selectMp4Quality(q){
   playPickedStream(curStreams[pick.i], pos, !wasPaused);
   refreshSettingsIfOpen();
 }
+/* v6.101: helpers for the native-failed fallback — a <track> whose VTT
+   fetch already failed (subParsed entry, no cues) must not hide the
+   pending OpenSubtitles entry for the same language. HLS renditions
+   have no subParsed entry and are never suppressed. */
+function osPendingFor(lang){
+  var c = canonLang(lang);
+  for (var i = 0; i < subParsed.length; i++) if (subParsed[i].src === "os" && subParsed[i].pending && canonLang(subParsed[i].lang) === c) return true;
+  return false;
+}
+function subParsedFailedFor(label, lang){
+  var c = canonLang(lang);
+  for (var i = 0; i < subParsed.length; i++) { var e = subParsed[i]; if (e.src !== "os" && e.label === (label || "") && canonLang(e.lang) === c) return !e.cues || !e.cues.length; }
+  return false;
+}
 function subTracks(){
   if (!isNativeLane()) return [];
   var out = [];
@@ -3251,6 +3331,7 @@ function subTracks(){
   for (var i = 0; i < tt.length; i++) {
     var key = (tt[i].label || "") + "|" + (tt[i].language || "");
     if (seen[key]) continue;
+    if (osPendingFor(tt[i].language) && subParsedFailedFor(tt[i].label, tt[i].language)) continue;
     seen[key] = 1;
     out.push({ label: tt[i].label ? prettyLang(tt[i].label, tt[i].language || "") : "", lang: tt[i].language || "", kind: "text", ti: i, hi: -1, track: tt[i] });
   }
@@ -3263,13 +3344,17 @@ function subTracks(){
       out.push({ label: st.name ? prettyLang(st.name, st.lang || "") : "", lang: st.lang || "", kind: "hls", ti: -1, hi: j, track: null });
     }
   }
-  /* v6.98: title-cached VTT entries last, so a live track wins on ties. */
+  /* v6.98: title-cached VTT entries last, so a live track wins on ties.
+     v6.101: pending OpenSubtitles entries (metadata only, VTT fetched on
+     selection) list too — otherwise lazy languages never appear in the
+     menu. Their pending/url ride along so selectSub can fetch them. */
   for (var m = 0; m < subParsed.length; m++) {
-    if (!subParsed[m].cues || !subParsed[m].cues.length) continue;
-    var ck = (subParsed[m].label || "") + "|" + (subParsed[m].lang || "");
+    var _e = subParsed[m];
+    if ((!_e.cues || !_e.cues.length) && !_e.pending) continue;
+    var ck = (_e.label || "") + "|" + (_e.lang || "");
     if (seen[ck]) continue;
     seen[ck] = 1;
-    out.push({ label: subParsed[m].label || "", lang: subParsed[m].lang || "", kind: "cached", ti: -1, hi: -1, track: null });
+    out.push({ label: _e.label || "", lang: _e.lang || "", kind: "cached", ti: -1, hi: -1, track: null, pending: !!_e.pending, url: _e.url || "" });
   }
   return out;
 }
@@ -3334,6 +3419,9 @@ function selectSub(idx){
   }
   bindTextTracks();
   syncCue();
+  /* v6.101: selecting a pending OpenSubtitles entry fetches its VTT now
+     — the only download this title view burns for that language. */
+  if (want && want.pending && want.url) ensureOsCues(want);
 }
 /* v6.95: the Subtitles button exists only when the playing stream
    actually has tracks — API VTT tracks (Prime) or HLS renditions (Bolt). */
