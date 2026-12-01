@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- pages-rebuild 2026-12-01 08:55 PKT: v6.96 -->
-<title>Nova Player — v6.96</title>
+<!-- pages-rebuild 2026-12-01 10:31 PKT: v6.97 -->
+<title>Nova Player — v6.97</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,7 +145,9 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
-/* v6.96: v6.95 subtitles + crossorigin="anonymous" on VTT tracks (cross-origin
+/* v6.97: v6.96 + fetch+parse subtitle fallback (see applySubsFor) — <track>
+   elements error in real browsers even when the VTT fetch()es 200, so
+   captions render from client-parsed cues. v6.96: v6.95 subtitles + crossorigin="anonymous" on VTT tracks (cross-origin
    VTT needs a CORS-mode fetch or cues never parse; hosts send ACAO:*) and
    HLS manifest/level timeouts 8s -> 20s (Bolt variants take ~12s). */
 /* v6.95 (his order 2026-12-01: subtitles from our own servers back in the
@@ -853,7 +855,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.96"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.97"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1921,6 +1923,11 @@ function maybeAdoptDeferred(srvId, r){
 var embedTimer1 = null, embedTimer2 = null, embedTimer3 = null, watchdogArmed = false;
 var EMBED_STUCK_MS = 15000, EMBED_COUNTDOWN_MS = 10000;
 var barsHidden = false, barTimer = null, cueBound = false, selectedSubIdx = -1;
+/* v6.97: fetch+parse subtitle fallback — <track> elements go to readyState
+   ERROR in real browsers even though the same VTT URL fetch()es 200 with
+   ACAO:* (proven 2026-12-01: fodcyy/bhcxy 200 via fetch, <track> rs=3).
+   Captions render from client-parsed cues; <track> stays for the menu. */
+var subCueCache = {}, subParsed = [];
 /* v6.3 tap-toggle state: hideTimer2 = pending hide after a single tap (300ms,
    so a second tap can still double-tap-seek); dtFired = a double-tap seek just
    fired on touchstart; touchShowed = this tap's touchstart already showed the
@@ -2010,12 +2017,36 @@ function attemptPlay(){
     else done();
   });
 }
+function vttTs(s){ var p = s.trim().split(":"); var v = 0; for (var i = 0; i < p.length; i++) v = v * 60 + parseFloat(p[i].replace(",", ".")); return v; }
+function parseVTT(text){
+  var cues = [];
+  var blocks = text.replace(/^\uFEFF/, "").split(/\r?\n\r?\n/);
+  for (var b = 0; b < blocks.length; b++) {
+    var lines = blocks[b].split(/\r?\n/);
+    var ti = -1;
+    for (var l = 0; l < lines.length; l++) { if (lines[l].indexOf("-->") >= 0) { ti = l; break; } }
+    if (ti < 0) continue;
+    var parts = lines[ti].split("-->");
+    var txt = lines.slice(ti + 1).join(" ").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    if (txt) cues.push({ s: vttTs(parts[0]), e: vttTs(parts[1]), t: txt });
+  }
+  return cues;
+}
+function fetchSubCues(url, label, lang){
+  if (!url) return;
+  var done = function(cues){ subParsed.push({ label: label, lang: lang, url: url, cues: cues }); syncCue(); };
+  if (url in subCueCache) { done(subCueCache[url]); return; }
+  fetch(url, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.text(); }).then(function(t){
+    var cues = parseVTT(t); subCueCache[url] = cues; done(cues);
+  }).catch(function(){ subCueCache[url] = []; done([]); });
+}
 var appliedSubsKey = "";
 function applySubsFor(st){
   var subs = (st && st.subs) || [];
   var key = subs.map(function(x){ return x.url || x.file || ""; }).join("|");
   if (key === appliedSubsKey) return;
   appliedSubsKey = key;
+  subParsed = [];
   var olds = video.querySelectorAll("track");
   for (var i = 0; i < olds.length; i++) olds[i].remove();
   for (var j = 0; j < subs.length; j++) {
@@ -2030,6 +2061,7 @@ function applySubsFor(st){
     tr.crossOrigin = "anonymous";
     tr.addEventListener("load", function(){ bindTextTracks(); refreshSettingsIfOpen(); });
     video.appendChild(tr);
+    fetchSubCues(tr.src, tr.label, tr.srclang);
   }
   selectedSubIdx = -1;
   syncCue();
@@ -3162,24 +3194,41 @@ function bindTextTracks(){
   refreshSubsBtn();
 }
 function syncCue(){
-  /* v6.95: render ONLY the selected track's active cues into the custom
-     overlay. The selected track is the one in mode "hidden" (selectSub
-     sets exactly one; native rendering stays suppressed by CSS, so
-     there is never a double caption). Nothing selected = empty. */
+  /* v6.97: render ONLY the selected track's cues into the custom overlay.
+     Parsed-cue path FIRST (fetch+parse fallback — <track> cues stay empty
+     in real browsers). Legacy TextTrack activeCues path kept as fallback.
+     Nothing selected = empty. Parsed cues have no cuechange event, so
+     callers must also run syncCue on timeupdate (see below). */
   var txt = "";
-  if (selectedSubIdx >= 0 && video.textTracks) {
-    for (var i = 0; i < video.textTracks.length; i++) {
-      var tr = video.textTracks[i];
-      if (tr.mode === "hidden" && tr.activeCues) {
-        var parts = [];
-        for (var j = 0; j < tr.activeCues.length; j++) parts.push(tr.activeCues[j].text);
-        txt = parts.join("\n");
-        break;
+  if (selectedSubIdx >= 0) {
+    var list = subTracks();
+    var ent = list[selectedSubIdx];
+    var cues = null;
+    if (ent) {
+      for (var i = 0; i < subParsed.length; i++) {
+        if (subParsed[i].label === ent.label && subParsed[i].lang === ent.lang) { cues = subParsed[i].cues; break; }
+      }
+    }
+    if (cues) {
+      var t = video.currentTime;
+      for (var k = 0; k < cues.length; k++) {
+        if (t >= cues[k].s && t <= cues[k].e) { txt = cues[k].t; break; }
+      }
+    } else if (video.textTracks) {
+      for (var j = 0; j < video.textTracks.length; j++) {
+        var tr = video.textTracks[j];
+        if (tr.mode === "hidden" && tr.activeCues) {
+          var parts = [];
+          for (var m = 0; m < tr.activeCues.length; m++) parts.push(tr.activeCues[m].text);
+          txt = parts.join("\n");
+          break;
+        }
       }
     }
   }
   $("cueBox").textContent = txt;
 }
+video.addEventListener("timeupdate", function(){ if (selectedSubIdx >= 0) syncCue(); });
 $("btnAudio").addEventListener("click", function(){ renderAudioSheet(); openPop("audioSheet"); });
 $("btnSubs").addEventListener("click", function(){ renderSubsSheet(); openPop("subsSheet"); });
 
