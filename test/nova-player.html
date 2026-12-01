@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- pages-rebuild 2026-12-01 11:16 PKT: v6.99 -->
-<title>Nova Player — v6.99</title>
+<!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
+<title>Nova Player — v6.100</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.100: v6.99 + OpenSubtitles lane — /api/subs lists one file per language
+   for the title and /api/subfile returns VTT; entries merge into the
+   title-level cache, native VTT wins per language, and a fetched-text
+   script check keeps mislabeled tracks (Hindi label serving English text)
+   out of the menu. Default Off; embed lanes untouched. */
 /* v6.99: v6.98 + persistent subtitle preference (survives stopAll resets).
    v6.98: v6.97 + title-level subtitle cache (captions survive server switches).
    v6.97: v6.96 + fetch+parse subtitle fallback (see applySubsFor) — <track>
@@ -857,7 +862,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.99"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.100"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2039,12 +2044,37 @@ function parseVTT(text){
   }
   return cues;
 }
+function canonLang(v){
+  var s = String(v || "").toLowerCase().split("-")[0].split("_")[0].trim();
+  if (!s) return "";
+  var rev = { english:"en", hindi:"hi", urdu:"ur", tamil:"ta", telugu:"te", malayalam:"ml", kannada:"kn", bengali:"bn", marathi:"mr", punjabi:"pa", gujarati:"gu", spanish:"es", french:"fr", german:"de", italian:"it", japanese:"ja", portuguese:"pt", turkish:"tr", czech:"cs", hungarian:"hu", polish:"pl", arabic:"ar", russian:"ru", korean:"ko", chinese:"zh", danish:"da", dutch:"nl", swedish:"sv", norwegian:"no", finnish:"fi", greek:"el", thai:"th", indonesian:"id", malay:"ms", vietnamese:"vi", filipino:"fil", ukrainian:"uk", hebrew:"he", persian:"fa", croatian:"hr", romanian:"ro" };
+  if (rev[s]) return rev[s];
+  return s;
+}
+/* v6.100: single insert path for parsed subtitle entries. Native VTT wins
+   per language: an OpenSubtitles entry is skipped when a native entry with
+   cues already covers the language, and a native entry arriving later
+   evicts an OpenSubtitles entry for the same language. */
+function pushSubEntry(label, lang, url, cues, src, epKey){
+  var canon = canonLang(lang);
+  for (var d = 0; d < subParsed.length; d++) {
+    var e = subParsed[d];
+    if (e.url === url) return;
+    if (canon && canonLang(e.lang) === canon) {
+      if (src === "os") {
+        if (e.src !== "os" && e.cues && e.cues.length) return;
+        if (e.src === "os") return;
+      } else if (e.src === "os" && cues && cues.length) {
+        subParsed.splice(d, 1); d--; continue;
+      }
+    }
+  }
+  subParsed.push({ label: label, lang: lang, url: url, cues: cues, src: src || "native", epKey: epKey || "" });
+}
 function fetchSubCues(url, label, lang){
   if (!url) return;
   var done = function(cues){
-    var dup = false;
-    for (var d = 0; d < subParsed.length; d++) if (subParsed[d].url === url) { dup = true; break; }
-    if (!dup) subParsed.push({ label: label, lang: lang, url: url, cues: cues });
+    pushSubEntry(label, lang, url, cues, "native");
     syncCue();
   };
   if (url in subCueCache) { done(subCueCache[url]); return; }
@@ -2070,6 +2100,90 @@ function harvestTitleSubs(){
         }
       }
     }
+  } catch (e) {}
+}
+/* v6.100: OpenSubtitles lane — every-language captions. On title load,
+   /api/subs lists one file per language (the key stays in the Worker and
+   never reaches the browser); each file is fetched as VTT via /api/subfile
+   and merged into the title-level cache. Native VTT wins per language
+   (pushSubEntry). A fetched-text script check drops mislabeled tracks
+   (proven 2026-12-01: the most-downloaded "Hindi" file for Iron Man 1726
+   is English text, 0% Devanagari). Entries are per episode: an episode
+   switch purges stale OpenSubtitles entries. Embed lanes never see the
+   overlay — subTracks() returns [] off native lanes. Default stays Off. */
+var OS_LANGS = "en,hi,ur,ar,es,fr,de,pt,ru,ta,te,ml,kn,bn,pa,mr,gu,ko,ja,zh,tr,it,nl,pl,sv,da,fi,el,th,id,ms,vi,uk,he,fa,cs,hu,ro";
+var OS_MAX = 16;
+var osKey = "", osStarted = false;
+function subsApiBase(){
+  var h = location.hostname || "";
+  if (h === "arenaflix-web.hidden-decodes.workers.dev" || /(^|\.)arenaflix\.co\.uk$/.test(h) || h === "arenaflix-pages.pages.dev") return "";
+  return "https://arenaflix-web.hidden-decodes.workers.dev";
+}
+function osTitleKey(){ return MEDIA_TYPE + ":" + MEDIA_TMDB + (MEDIA_TYPE === "tv" ? ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE : ""); }
+function purgeStaleOs(key){
+  for (var i = subParsed.length - 1; i >= 0; i--) if (subParsed[i].src === "os" && subParsed[i].epKey !== key) subParsed.splice(i, 1);
+}
+function osTextMatches(cues, lang){
+  var c = canonLang(lang);
+  if (c !== "hi" && c !== "ur" && c !== "en") return true;
+  var text = "";
+  for (var i = 0; i < cues.length && text.length < 4000; i++) text += " " + (cues[i].t || "");
+  var total = 0, dev = 0, arb = 0;
+  for (var j = 0; j < text.length; j++) {
+    var ch = text.charCodeAt(j);
+    var isLetter = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 0x0900 && ch <= 0x097F) || (ch >= 0x0600 && ch <= 0x06FF) || (ch >= 0x0750 && ch <= 0x077F) || (ch >= 0xFB50 && ch <= 0xFDFF) || (ch >= 0xFE70 && ch <= 0xFEFF);
+    if (!isLetter) continue;
+    total++;
+    if (ch >= 0x0900 && ch <= 0x097F) dev++;
+    else if ((ch >= 0x0600 && ch <= 0x06FF) || (ch >= 0x0750 && ch <= 0x077F) || (ch >= 0xFB50 && ch <= 0xFDFF) || (ch >= 0xFE70 && ch <= 0xFEFF)) arb++;
+  }
+  if (total < 20) return true;
+  if (c === "hi") return dev / total >= 0.2;
+  if (c === "ur") return arb / total >= 0.2;
+  return (dev + arb) / total <= 0.2;
+}
+function restoreWantedSub(){
+  try {
+    if (!wantedSub || selectedSubIdx >= 0) return;
+    var list = subTracks();
+    for (var q = 0; q < list.length; q++) if (list[q].label === wantedSub.label && list[q].lang === wantedSub.lang) { selectSub(q); break; }
+  } catch (e) {}
+}
+function harvestOpenSubs(){
+  try {
+    var key = osTitleKey();
+    purgeStaleOs(key);
+    if (osStarted && osKey === key) return;
+    osStarted = true; osKey = key;
+    var base = subsApiBase();
+    var u = base + "/api/subs?tmdb=" + MEDIA_TMDB + "&type=" + (MEDIA_TYPE === "tv" ? "episode" : "movie") + "&languages=" + OS_LANGS;
+    if (MEDIA_TYPE === "tv") u += "&season_number=" + MEDIA_SEASON + "&episode_number=" + MEDIA_EPISODE;
+    fetch(u, { mode: "cors", credentials: "omit" }).then(function(r){ if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function(d){
+      var subs = (d && d.subs) || [];
+      var n = 0;
+      var next = function(idx){
+        if (idx >= subs.length || n >= OS_MAX) { refreshSubsBtn(); try { refreshSettingsIfOpen(); } catch (e) {} restoreWantedSub(); return; }
+        var s = subs[idx];
+        var lang = s.lang || "";
+        var canon = canonLang(lang);
+        var skip = false;
+        for (var k = 0; k < subParsed.length; k++) { var e2 = subParsed[k]; if (e2.src !== "os" && canonLang(e2.lang) === canon && e2.cues && e2.cues.length) { skip = true; break; } }
+        if (skip) { next(idx + 1); return; }
+        var furl = base + "/api/subfile?file_id=" + s.file_id;
+        var cached = furl in subCueCache ? subCueCache[furl] : null;
+        if (cached) {
+          if (cached.length && osTextMatches(cached, lang)) { pushSubEntry(prettyLang("", lang), lang, furl, cached, "os", key); n++; syncCue(); refreshSubsBtn(); restoreWantedSub(); }
+          next(idx + 1); return;
+        }
+        fetch(furl, { mode: "cors", credentials: "omit" }).then(function(r2){ if (!r2.ok) throw new Error("http " + r2.status); return r2.text(); }).then(function(t){
+          var cues = parseVTT(t);
+          if (cues.length && osTextMatches(cues, lang)) { subCueCache[furl] = cues; pushSubEntry(prettyLang("", lang), lang, furl, cues, "os", key); n++; syncCue(); refreshSubsBtn(); restoreWantedSub(); }
+          else subCueCache[furl] = [];
+          next(idx + 1);
+        }).catch(function(){ subCueCache[furl] = []; next(idx + 1); });
+      };
+      next(0);
+    }).catch(function(){ osStarted = false; });
   } catch (e) {}
 }
 var appliedSubsKey = "";
@@ -2427,6 +2541,7 @@ function failoverFrom(failedId, why){
   openPlayer(next, false);
 }
 function openPlayer(srvId, manual){
+  harvestOpenSubs(); /* v6.100: OpenSubtitles fetch starts on title load (guarded per episode) */
   if (manual) chainActive = false; /* a manual pick ends the auto chain */
   /* v6.33: adopt a launcher preload for this server when present — the
      stream is already loading/buffered, so no second load happens. */
