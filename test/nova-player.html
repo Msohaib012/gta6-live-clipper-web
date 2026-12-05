@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.105</title>
+<title>Nova Player — v6.106</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,16 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.106 (TEST player only): Vidrift embed lane, LAST position after
+   Onyx — the anime path NetOut uses: embed.vidrift.net/embed/tv/{id}/
+   {season}/{episode} and /embed/movie/{id}, both +?exit=1 (NetOut's own
+   iframe param). Follows the existing embed pattern exactly (SERVERS
+   entry + embedUrl branch; generic panel/playEmbed/sandbox handling
+   unchanged, no sandbox on this lane — only Vega is sandboxed).
+   Proven ID: TV 277222 S1E1 (Catch Me at the Ballpark) played on the
+   user's phone and in the cloud browser; the earlier spike ID 316945
+   served a different show and must never be used. Movie 822653 may
+   still fail at the provider. NOT live: no Worker deploy. */
 /* v6.105 (TEST player only): Rivestream audio languages — the lane's
    sources carry no name, only quality strings like "720p | Hindi", so
    parseStream() read every stream as "Unknown" and the Audio sheet
@@ -906,7 +916,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.105"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.106"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1144,7 +1154,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 8 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only) ============ */
+/* ============ servers — 9 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1153,7 +1163,8 @@ var SERVERS = [
   { id: "rivestream", name: "Rivestream", lane: "native", rw: "rivestream", ds: "Native stream" },
   { id: "hindi",    name: "Vega", lane: "embed", ds: "Embed player" },
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
-  { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" }
+  { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
+  { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" }
 ];
 var CASTLE_API = "https://castle-api.mrbetadecodes.workers.dev";
 var VELVET_API = "https://moviebox-api.mkdrivedata.workers.dev";
@@ -1175,6 +1186,10 @@ function embedUrl(srv){
   if (srv === "cinesrc") {
     if (MEDIA_TYPE === "tv") return "https://cinesrc.st/embed/tv/" + MEDIA_TMDB + "?s=" + MEDIA_SEASON + "&e=" + MEDIA_EPISODE;
     return "https://cinesrc.st/embed/movie/" + MEDIA_TMDB;
+  }
+  if (srv === "vidrift") {
+    if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?exit=1";
+    return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?exit=1";
   }
   return null;
 }
