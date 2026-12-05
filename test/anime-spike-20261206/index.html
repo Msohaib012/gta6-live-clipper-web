@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anime spike 2026-12-06 — KissKH / Vidrift (NetOut logic)</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:16px}
+  h1{font-size:20px} h2{font-size:17px;margin-top:28px}
+  .note{background:#222;border:1px solid #444;padding:10px;border-radius:8px;font-size:14px;line-height:1.5}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  .panel{background:#1b1b1b;border:1px solid #444;border-radius:8px;padding:10px}
+  .panel h3{margin:4px 0 8px;font-size:15px}
+  iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius:6px}
+  .status{font-size:13px;color:#9ecbff;margin:6px 0}
+  .missing{padding:24px 12px;border:1px dashed #666;border-radius:6px;color:#ccc;font-size:14px;line-height:1.5}
+  code{color:#ffd27d}
+</style>
+</head>
+<body>
+<h1>Anime spike — 2026-12-06 (staging only, nothing live)</h1>
+<div class="note">
+  <b>What this is:</b> the exact embed URLs NetOut's own served code would use for these titles.
+  NetOut TV logic (re-verified from its served page code on 2026-12-06): fetch the Watchout GitHub season JSON
+  <code>hls/tv/{seriesId}/S{season}.json</code>; if the episode entry contains <code>kisskh.megaplay</code>, embed it with
+  <code>?color=E50914&amp;autoplay=true</code>; otherwise use the HLS/Vidout/RPM branch; if nothing resolves, fall back to the
+  Vidrift embed. Movies fall back to the Vidrift movie embed when the GitHub movie entry is missing.<br>
+  <b>VM evidence:</b> Vidrift embed URLs returned HTTP 403 "Forbidden" from this VM's curl egress on all three titles —
+  that does <b>not</b> prove browser failure. The browser test below decides. The Vidout embed returned HTTP 200 with a real player page.<br>
+  <b>Browser test needed per embed:</b> (1) time progresses past 0:05 with a real picture, (2) which embed actually played,
+  (3) subtitles present or not, (4) spoken audio language — sample the audio, never trust a label.
+</div>
+
+<h2>1) Catch Me at the Ballpark! — TV 316945, S1E1 (the title shown playing on NetOut)</h2>
+<div class="note">Watchout GitHub <code>S1.json</code>: HTTP 404 (also tried <code>S01.json</code>, <code>1.json</code>) — no entry, so NetOut uses the Vidrift fallback. No <code>kisskh.megaplay</code> entry exists for this title.</div>
+<div class="grid">
+  <div class="panel"><h3>KissKH — none built</h3>
+    <div class="missing">No <code>kisskh.megaplay</code> URL exists for this episode in the Watchout GitHub JSON (verified: file is 404). No KissKH iframe was built and no other title's embed was substituted.</div>
+  </div>
+  <div class="panel"><h3>Vidrift (NetOut fallback)</h3>
+    <iframe src="https://embed.vidrift.net/embed/tv/316945/1/1?exit=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer" onload="document.getElementById('s1v').textContent='iframe load event fired (does not prove playback)'"></iframe>
+    <div class="status" id="s1v">waiting for iframe load…</div>
+  </div>
+</div>
+
+<h2>2) Puella Magi Madoka Magica the Movie -Walpurgisnacht: Rising- — movie 822653</h2>
+<div class="note">Watchout GitHub <code>hls/movie/822653</code>: HTTP 404 — no entry, so NetOut uses the Vidrift movie fallback. No <code>kisskh.megaplay</code> entry exists for this title. (Control: movie 550 returns HTTP 200, proving the GitHub path pattern itself works.)</div>
+<div class="grid">
+  <div class="panel"><h3>KissKH — none built</h3>
+    <div class="missing">No <code>kisskh.megaplay</code> URL exists for this movie in the Watchout GitHub data (verified: file is 404). No KissKH iframe was built and no other title's embed was substituted.</div>
+  </div>
+  <div class="panel"><h3>Vidrift (NetOut fallback)</h3>
+    <iframe src="https://embed.vidrift.net/embed/movie/822653?exit=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer" onload="document.getElementById('s2v').textContent='iframe load event fired (does not prove playback)'"></iframe>
+    <div class="status" id="s2v">waiting for iframe load…</div>
+  </div>
+</div>
+
+<h2>3) Attack on Titan — TV 1429, S1E1 (third title; Watchout GitHub entry exists)</h2>
+<div class="note">Watchout GitHub <code>S1.json</code>: HTTP 200, 25 episodes. Episode 1's entry is an HLS master URL, so NetOut's logic uses the Vidout embed (left). The Vidrift fallback is shown on the right for comparison. No <code>kisskh.megaplay</code> entry was found in this file either (18 series files scanned, zero hits).</div>
+<div class="grid">
+  <div class="panel"><h3>Vidout (NetOut's actual choice for this episode)</h3>
+    <iframe src="https://vidout.pages.dev/tv/1429/S1/E1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer" onload="document.getElementById('s3a').textContent='iframe load event fired (does not prove playback)'"></iframe>
+    <div class="status" id="s3a">waiting for iframe load…</div>
+  </div>
+  <div class="panel"><h3>Vidrift (fallback, for comparison)</h3>
+    <iframe src="https://embed.vidrift.net/embed/tv/1429/1/1?exit=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer" onload="document.getElementById('s3v').textContent='iframe load event fired (does not prove playback)'"></iframe>
+    <div class="status" id="s3v">waiting for iframe load…</div>
+  </div>
+</div>
+
+<p style="color:#999;font-size:13px">Staging spike only. No live player, Worker, or site was touched. KissKH branch: present in NetOut's code but untriggered by every title probed (18 series S1 files, 0 kisskh.megaplay hits) — if a title with a genuine kisskh.megaplay entry is found later, its exact URL must be used, never a guessed one.</p>
+</body>
+</html>
