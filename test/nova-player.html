@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.110</title>
+<title>Nova Player — v6.111</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,35 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.111 (TEST player only): v6.110's resume + toast did not survive a
+   multi-hop failover (browser evidence cb=20261206f: 550 played at 0:38
+   and 1396 S1E1 at 0:37, yet Prime resumed at ~0:21/~0:18 and no
+   "Playing on Prime" toast ever showed). Root causes, traced hop by
+   hop through openPlayer -> probeAgain -> failoverFrom -> playNative
+   -> playPickedStream: (1) playNative CONSUMED resumePos synchronously
+   (resumePos = 0 right after the playPickedStream call) while the seek
+   itself is async (MANIFEST_PARSED) — a stream that died before playing
+   destroyed the saved position, and failStream/openPlayer then saved
+   the failed stream's own ~0 position over it (their saves could move
+   resumePos BACKWARD). (2) The HLS seek ran only on MANIFEST_PARSED,
+   which fires before a stopAll()-reset element has metadata/duration,
+   so the seek could be dropped while hls.js started at 0; the direct
+   branch already waited for loadedmetadata, and the audio/quality
+   switch path only worked because the element kept its metadata
+   (no stopAll reset between). (3) failoverToast was a one-shot spent
+   by the FIRST 'playing' event — a stream that played briefly at 0
+   and then died spent it, so the stream that finally landed toasted
+   nothing; and the 'playing' handler's setSrcLine re-assert writes
+   #lauSrcName/#lauSrcNum in the LAUNCHER (hidden while playing), never
+   anything visible — the visible top-left ARENAFLIX is the static
+   .wmLock brand lockup, correctly unchanged. Fix: resumePos is now
+   MONOTONIC (saves never move it backward), never consumed in
+   playNative, cleared only when playback is confirmed at the target
+   (applyResumeSeek, armed per attempt, re-applied on loadedmetadata
+   and on the attempt's first 'playing'); failoverToast is re-armed by
+   EVERY failStream, and the landed toast lasts 5s. Episode switches
+   still start at 0 (switchEpisode clears the armed resume too). v6.110
+   comment below is history. */
 /* v6.110 (TEST player only): fake-switch fix (his report — an Arenaflix
    tap on 550/1396 never checked, the panel stayed on Prime, and every
    retry restarted the picture from 0). (1) Cross: playNative with no
@@ -978,7 +1007,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.110"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.111"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1216,7 +1245,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -2024,7 +2053,7 @@ function switchEpisode(s, e){
   PROBE = {};
   destroyPreload();
   hlsFailed = false;
-  resumePos = 0; failoverToast = false; /* v6.110: a new episode starts at 0 — never resume the previous episode's position, and no stale failover toast */
+  resumePos = 0; failoverToast = false; resumeArmed = false; resumeTarget = 0; /* v6.110: a new episode starts at 0 — never resume the previous episode's position, and no stale failover toast; v6.111: the armed seek dies with it too */
   var q = new URLSearchParams(location.search);
   q.set("type", "tv"); q.set("tmdb", MEDIA_TMDB); q.set("s", String(s)); q.set("e", String(e));
   history.replaceState(null, "", location.pathname + "?" + q.toString());
@@ -2085,8 +2114,49 @@ var LANE_DEAD = {};
    instead of restarting at 0; consumed by the next native start, reset
    on episode switch, launcher return and embed lanes. failoverToast =
    a failover chain is in flight — the first 'playing' event after it
-   names the server actually playing. */
+   names the server actually playing.
+   v6.111 CORRECTS both halves: resumePos is MONOTONIC — a save may only
+   raise it, never lower it (a failed stream sitting at ~0 must not
+   overwrite a real saved position) — and it is NOT consumed by
+   playNative: the seek is async, so the position is cleared only when
+   applyResumeSeek confirms playback landed at the target. resumeArmed /
+   resumeTarget / resumeTries / resumeSrv carry the armed seek for the
+   current playPickedStream attempt; resumeSeq tokens the confirm
+   timer so a stale timer can never seek a newer stream. */
 var resumePos = 0, failoverToast = false;
+var resumeArmed = false, resumeTarget = 0, resumeTries = 0, resumeSrv = null, resumeSeq = 0;
+/* v6.111: applyResumeSeek — the single resume-seek path for native
+   attempts. Called from MANIFEST_PARSED, from loadedmetadata (the
+   event the direct branch always used, and the one a stopAll()-reset
+   element can actually honour), and from the attempt's first
+   'playing' (the hls.js start-position race: hls.js may begin at 0
+   before the MANIFEST_PARSED seek sticks). At most 2 applications per
+   attempt; each is confirmed 600ms later, and only a confirmed
+   landing clears resumePos — a dying stream keeps the position for
+   the next stream/lane in the chain. Never seeks backward past the
+   target, never seeks past the end, never touches another server's
+   attempt (resumeSrv + resumeSeq guards). */
+function applyResumeSeek(){
+  try {
+    if (!resumeArmed || !(resumeTarget > 1)) return;
+    if (resumeSrv !== null && curServer !== resumeSrv) return;
+    if (resumeTries >= 2) { resumeArmed = false; return; }
+    var d = video.duration;
+    if (isFinite(d) && d && resumeTarget >= d - 1) { resumeArmed = false; resumePos = 0; return; }
+    if (Math.abs(video.currentTime - resumeTarget) <= 2) { resumeArmed = false; resumePos = 0; return; }
+    resumeTries++;
+    video.currentTime = resumeTarget;
+    var seq = resumeSeq, tgt = resumeTarget;
+    setTimeout(function(){
+      if (seq !== resumeSeq || !resumeArmed) return;
+      try {
+        if (Math.abs(video.currentTime - tgt) <= 3) { resumeArmed = false; resumePos = 0; return; }
+        if (resumeTries < 2) applyResumeSeek();
+        else resumeArmed = false; /* give up seeking this attempt — resumePos is KEPT, so the next stream/lane in the chain still resumes there */
+      } catch (e) {}
+    }, 600);
+  } catch (e) {}
+}
 /* v6.65: splash hold — the launcher stays visible as a FAKE (cosmetic)
    animation while the direct chain loads behind it, and hides on first
    playback or after 3s. It never gates the pick.
@@ -2526,6 +2596,11 @@ function playPickedStream(st, pos, autoplay){
   showSpin(true);
   hlsFailed = false;
   playedOnce = false; /* v6.73: fresh attempt — nothing has played yet */
+  /* v6.111: arm the resume seek for THIS attempt (target + server + a
+     fresh confirm-token). The seek itself is applied by
+     applyResumeSeek from MANIFEST_PARSED / loadedmetadata / first
+     'playing' — never by a synchronous consume in playNative. */
+  resumeTarget = pos || 0; resumeArmed = resumeTarget > 1; resumeTries = 0; resumeSrv = curServer; resumeSeq++;
   var _si = -1; try { _si = curStreams.indexOf(st); } catch (e) {}
   if (_si >= 0) triedStreamIdx[_si] = true;
   armStuckWatch(); /* v6.70: a retry that never plays must still be caught */
@@ -2562,7 +2637,12 @@ function playPickedStream(st, pos, autoplay){
     hls.loadSource(st.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, function(){
-      try { video.currentTime = pos; } catch(e){}
+      /* v6.111: first seek attempt — may be dropped on a stopAll()-reset
+         element (no metadata yet); loadedmetadata + first 'playing'
+         re-apply via applyResumeSeek, so a dropped seek is recovered. */
+      applyResumeSeek();
+      var _mh = function(){ video.removeEventListener("loadedmetadata", _mh); applyResumeSeek(); };
+      video.addEventListener("loadedmetadata", _mh);
       if (autoplay) attemptPlay(); else if (video.readyState >= 2) showSpin(false);
       qualityLabel = "Auto";
       bindTextTracks();
@@ -2587,7 +2667,7 @@ function playPickedStream(st, pos, autoplay){
     video.src = st.url;
     var h = function(){
       video.removeEventListener("loadedmetadata", h);
-      try { video.currentTime = pos; } catch(e){}
+      applyResumeSeek();
       if (autoplay) attemptPlay(); else if (video.readyState >= 2) showSpin(false);
       refreshSettingsIfOpen();
     };
@@ -2702,10 +2782,14 @@ function maybePreload(){
    is left does it fail over to the next server. */
 var triedStreamIdx = {};
 function failStream(why){
-  /* v6.110: save the played position before trying the lane's next stream
-     — the failed stream may have played minutes in, and its replacement
-     must resume there. The >1s guard keeps a never-started load at 0. */
-  try { if (video && isFinite(video.currentTime) && video.currentTime > 1) resumePos = video.currentTime; } catch (e) {}
+  /* v6.111: MONOTONIC save + toast re-arm. The v6.110 save
+     (currentTime > 1 overwrites resumePos) let a failed stream sitting
+     at ~0 destroy a real saved position (38 -> ~0), and the first
+     'playing' of a briefly-playing dead stream spent failoverToast,
+     so the stream that finally landed toasted nothing. A save may
+     only RAISE resumePos, and every failure re-arms the toast. */
+  try { if (video && isFinite(video.currentTime) && video.currentTime > resumePos) resumePos = video.currentTime; } catch (e) {}
+  failoverToast = true;
   try {
     if (isNativeLane() && curStreams && curStreams.length) {
       for (var i = 0; i < curStreams.length; i++) {
@@ -2737,12 +2821,12 @@ function playNative(streams){
   curStreamIdx = curStreams.indexOf(pick);
   /* v6.6: MP4 lanes have no HLS levels; show the picked stream's quality. */
   if (pick.qual && !pick.force) qualityLabel = pick.qual;
-  playPickedStream(pick, resumePos, true); resumePos = 0; /* v6.110: resume position consumed by the new stream's seek */
+  playPickedStream(pick, resumePos, true); /* v6.111: resumePos is NOT consumed here — the seek is async (MANIFEST_PARSED/loadedmetadata/first 'playing'); clearing it now loses the position if this stream dies before playing. applyResumeSeek clears it only when playback is confirmed at the target; episode/launcher/embed resets clear it. */
   applyLaneChrome();
 }
 function playEmbed(srv){
   chainActive = false; /* an embed is showing — the chain resolved; its watchdog re-arms it on failure */
-  resumePos = 0; failoverToast = false; /* v6.110: an embed cannot resume a position (cross-origin) and its playback is unobservable — no stale resume, no later toast for this chain */
+  resumePos = 0; failoverToast = false; resumeArmed = false; resumeTarget = 0; /* v6.110: an embed cannot resume a position (cross-origin) and its playback is unobservable — no stale resume, no later toast for this chain; v6.111: the armed seek dies with it too */
   var url = embedUrl(srv);
   if (!url) { toast("Embed URL could not be built"); return; }
   /* v6.8: stop the native surface — a hidden video keeps playing audio. */
@@ -2827,7 +2911,7 @@ function nextFailoverCandidate(failedId){
 }
 function failoverFrom(failedId, why){
   chainActive = true;
-  failoverToast = true; /* v6.110: a failover is in flight — the first 'playing' event names the server that actually lands */
+  failoverToast = true; /* v6.110: a failover is in flight — the first 'playing' event names the server that actually lands. v6.111: failStream re-arms it on every failure too, so an intermediate 'playing' from a dying stream can never spend the toast for the stream that finally lands; the landed toast lasts 5s and is only ever overwritten by a LATER failure's Trying toast. */
   var next = nextFailoverCandidate(failedId);
   if (!next) {
     failoverToast = false; /* nothing plays — no actual-server toast may fire later */
@@ -2847,8 +2931,13 @@ function openPlayer(srvId, manual){
   /* v6.110: save the played position BEFORE stopAll() wipes the video —
      a probe/playback failure below fails over through openPlayer again,
      and the fallback must resume here, not at 0. The >1s guard keeps a
-     fresh/never-played load from clobbering a saved position mid-chain. */
-  try { if (playedOnce && video && isFinite(video.currentTime) && video.currentTime > 1) resumePos = video.currentTime; } catch (e) {}
+     fresh/never-played load from clobbering a saved position mid-chain.
+     v6.111: MONOTONIC — the save may only raise resumePos. playedOnce
+     stays true through a probe-empty chain (no playPickedStream ran to
+     reset it), which is safe only because a 0 after stopAll() can never
+     raise it, and a brief play-from-0 after a dropped seek can never
+     shrink a real saved position. */
+  try { if (playedOnce && video && isFinite(video.currentTime) && video.currentTime > resumePos) resumePos = video.currentTime; } catch (e) {}
   if (preload && !usePre) destroyPreload();
   stopAll(!!usePre);
   curServer = srvId;
@@ -2947,7 +3036,7 @@ function openPlayer(srvId, manual){
 function backToLauncher(){
   destroyPreload();
   stopAll();
-  resumePos = 0; failoverToast = false; /* v6.110: leaving to the launcher is a fresh start */
+  resumePos = 0; failoverToast = false; resumeArmed = false; resumeTarget = 0; /* v6.110: leaving to the launcher is a fresh start; v6.111: the armed seek dies with it too */
   disarmWatchdog();
   closeAllSheets();
   $("launcher").classList.remove("hidden");
@@ -3181,7 +3270,7 @@ function armChainGuard(){
   }, 35000);
 }
 video.addEventListener("timeupdate", function(){ try { stuckLastTime = video.currentTime; } catch (e) {} });
-video.addEventListener("playing", function(){ showSpin(false); clearTimeout(playWatchdog); playWatchdog = null; chainActive = false; if (splashHold) { if (document.hidden) { /* v6.67: do not hide unseen — the visibility handler shows it on return */ } else maybeClearSplash(); /* v6.77: dismiss on playback, but not before the minimum beat and never with sound behind the splash — the old at-once dismiss (v6.75) made the launcher flash by unseen on fast nets */ } stuckLastTime = video.currentTime || 0; playedOnce = true; armStuckWatch(); delete LANE_DEAD[curServer]; /* v6.71: it plays — the cross lifts */ if (failoverToast) { failoverToast = false; try { setSrcLine(serverName(curServer), serverIndex(curServer)); } catch (e) {} toast("Playing on " + serverName(curServer)); } /* v6.110: name the ACTUAL playing server — the failover toasts only ever named candidates being tried */ if ($("srvPanel") && $("srvPanel").classList.contains("open")) renderSrvPanel(); });
+video.addEventListener("playing", function(){ showSpin(false); clearTimeout(playWatchdog); playWatchdog = null; chainActive = false; if (splashHold) { if (document.hidden) { /* v6.67: do not hide unseen — the visibility handler shows it on return */ } else maybeClearSplash(); /* v6.77: dismiss on playback, but not before the minimum beat and never with sound behind the splash — the old at-once dismiss (v6.75) made the launcher flash by unseen on fast nets */ } var firstPlay = !playedOnce; /* v6.111: only the attempt's FIRST 'playing' may rescue a dropped resume seek — later play/resume events must never yank the playhead after a deliberate user seek */ if (firstPlay) { try { applyResumeSeek(); } catch (e) {} } stuckLastTime = video.currentTime || 0; playedOnce = true; armStuckWatch(); delete LANE_DEAD[curServer]; /* v6.71: it plays — the cross lifts */ if (failoverToast) { failoverToast = false; try { setSrcLine(serverName(curServer), serverIndex(curServer)); } catch (e) {} toast("Playing on " + serverName(curServer), 5000); } /* v6.110: name the ACTUAL playing server — the failover toasts only ever named candidates being tried. v6.111: 5s so it survives the chain, and failStream re-arms the flag on every failure, so a dying stream's brief 'playing' can never spend it; setSrcLine above writes the LAUNCHER line (#lauSrcName, hidden while playing) — the visible top-left ARENAFLIX is the static .wmLock brand lockup and is intentionally unchanged; the toast + panel tick are the visible actual-server signals */ if ($("srvPanel") && $("srvPanel").classList.contains("open")) renderSrvPanel(); });
   video.addEventListener("canplay", function(){ if (video.readyState >= 3) showSpin(false); });
 video.addEventListener("waiting", function(){ if (isNativeLane()) showSpin(true); });
 video.addEventListener("progress", function(){ lastProgressAt = Date.now(); }); /* v6.80: bytes-arriving signal for the stuck/chain-guard gates */
