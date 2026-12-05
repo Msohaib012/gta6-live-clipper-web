@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.108</title>
+<title>Nova Player — v6.109</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,22 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.109 (TEST player only): Vidout REMOVED, NetOut ADDED in the same
+   position (after Vidrift, before Rift) per the user's explicit order
+   ("Vidout nahi, NetOut ka use karo"). Vidout's direct embed failed on
+   all three titles in browser verification, while NetOut's own watch
+   page plays the correct title on the user's phone and in the cloud
+   browser. NetOut lane embeds NetOut's own watch page: TV
+   netout-app.pages.dev/watch/{tmdbId}/{season}/{episode} (the user's
+   own link for 277222/1/1; pattern verified from NetOut's served code:
+   playEpisode builds `/watch/${seriesId}/${seasonNumber}/
+   ${episodeNumber}`) and movie netout-app.pages.dev/watch/movie/
+   {tmdbId} (verified from NetOut's served code: playMovie pushState
+   `/watch/movie/${item.id}`). No sandbox on this lane — only Vega is
+   sandboxed. Caveat: NetOut's page carries its own site chrome and a
+   local "Who's watching?" profile gate seen in the cloud browser; the
+   gate/chrome may appear inside the embed — browser verification must
+   report exactly what shows. v6.108 comment below is history. */
 /* v6.108 (TEST player only): three more embed lanes after Vidrift, in
    this order — Vidout, Rift, Vidly. URL patterns verified verbatim
    from the providers' own files: Vidout from FlixHub providers/netout.js
@@ -947,7 +963,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.108"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.109"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1185,7 +1201,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1196,7 +1212,7 @@ var SERVERS = [
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
   { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" },
-  { id: "vidout",   name: "Vidout",  lane: "embed", ds: "Alternative" },
+  { id: "netout",   name: "NetOut",  lane: "embed", ds: "Alternative" },
   { id: "rift",     name: "Rift",    lane: "embed", ds: "Alternative" },
   { id: "vidly",    name: "Vidly",   lane: "embed", ds: "Alternative" }
 ];
@@ -1225,9 +1241,9 @@ function embedUrl(srv){
     if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?exit=1";
     return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?exit=1";
   }
-  if (srv === "vidout") {
-    if (MEDIA_TYPE === "tv") return "https://vidout.pages.dev/tv/" + MEDIA_TMDB + "/S" + MEDIA_SEASON + "/E" + MEDIA_EPISODE;
-    return "https://vidout.pages.dev/movie/" + MEDIA_TMDB;
+  if (srv === "netout") {
+    if (MEDIA_TYPE === "tv") return "https://netout-app.pages.dev/watch/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE;
+    return "https://netout-app.pages.dev/watch/movie/" + MEDIA_TMDB;
   }
   if (srv === "rift") {
     if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?brand=FlixHUB&download=1";
