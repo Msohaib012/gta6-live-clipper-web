@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STAGING ONLY — Rivestream spike (NOT live)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:20px;margin:0 0 4px}
+  p.note{color:#aaa;font-size:14px;margin:0 0 16px;max-width:960px}
+  h2{font-size:17px;margin:26px 0 8px}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;margin:0 8px 8px 0;cursor:pointer}
+  button.active{background:#059669}
+  video{width:100%;max-width:960px;background:#000;border-radius:8px;display:block}
+  .log{font-family:ui-monospace,monospace;font-size:13px;color:#fcd34d;white-space:pre-wrap;word-break:break-all;margin:8px 0;max-width:960px}
+  .ok{color:#6ee7b7}.bad{color:#fca5a5}.muted{color:#9ca3af}
+  .caps{font-size:13px;color:#cbd5e1;max-width:960px;white-space:pre-wrap;word-break:break-all}
+  a{color:#7cb3ff}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+</head>
+<body>
+<h1>STAGING ONLY — Rivestream spike (NOT live)</h1>
+<p class="note">Sirf test ke liye. Live player / server menu me kuch add nahi hua. Browser seedha Rivestream scrapper API se resolve karta hai (CORS open hai), phir hls.js se chalata hai. Audio language ke labels UNVERIFIED hain — label ko dub mat samjho. Full stream URLs kahin dikhaye nahi jate, sirf host + status.</p>
+
+<button id="btn-all" onclick="runAllChecks()">Run fetch-only checks (all 3 titles)</button>
+<div id="allLog" class="log"></div>
+
+<h2>1) Movie — Fight Club (TMDB 550)</h2>
+<button onclick="playTitle('550','movie',null,this)">Play 550</button>
+<video id="v550" controls playsinline></video>
+<div id="log550" class="log"></div>
+<div id="caps550" class="caps"></div>
+
+<h2>2) Movie — Spider-Man: Brand New Day (TMDB 969681)</h2>
+<button onclick="playTitle('969681','movie',null,this)">Play 969681</button>
+<video id="v969681" controls playsinline></video>
+<div id="log969681" class="log"></div>
+<div id="caps969681" class="caps"></div>
+
+<h2>3) TV — Breaking Bad S1E1 (TMDB 1396)</h2>
+<button onclick="playTitle('1396','tv',{season:1,episode:1},this)">Play 1396 S1E1</button>
+<video id="v1396" controls playsinline></video>
+<div id="log1396" class="log"></div>
+<div id="caps1396" class="caps"></div>
+
+<script>
+var API = 'https://scrapper.rivestream.app/api';
+var BACKENDS = ['citadel','primevids','asiacloud','riven'];
+var hlsInstances = {};
+
+function hostOf(u){ try{ return new URL(u).hostname; }catch(e){ return '?'; } }
+function tailExt(u){ try{ var p=new URL(u).pathname; return p.slice(p.lastIndexOf('.')); }catch(e){ return ''; } }
+function log(id, msg){ var el=document.getElementById(id); el.textContent += msg + '\n'; }
+function clearLog(id){ document.getElementById(id).textContent=''; }
+
+async function fetchProvider(backend, id, type, extra){
+  var q = 'provider='+encodeURIComponent(backend)+'&id='+encodeURIComponent(id);
+  if(type==='tv' && extra){ q += '&season='+extra.season+'&episode='+extra.episode; }
+  var r = await fetch(API+'/provider?'+q, {headers:{'Accept':'application/json'}});
+  var text = await r.text();
+  var data = null; try{ data = JSON.parse(text); }catch(e){}
+  return {status:r.status, data:data, rawLen:text.length};
+}
+
+async function checkMasterAndSegment(masterUrl){
+  var out = {};
+  var r = await fetch(masterUrl, {headers:{'Accept':'*/*'}});
+  var text = await r.text();
+  out.masterStatus = r.status;
+  out.masterCT = r.headers.get('Content-Type') || '';
+  out.isM3U8 = text.indexOf('#EXTM3U') !== -1;
+  var lines = text.split('\n').map(function(l){return l.trim();}).filter(Boolean);
+  var segs = lines.filter(function(l){ return l.charAt(0) !== '#'; });
+  out.segCount = segs.length;
+  out.extinfCount = lines.filter(function(l){ return l.indexOf('#EXTINF')===0; }).length;
+  if(segs.length){
+    var segUrl = new URL(segs[0], masterUrl).href;
+    out.segExt = tailExt(segUrl);
+    // Range fetch: proves the segment endpoint answers through the same browser path
+    var rs = await fetch(segUrl, {headers:{'Range':'bytes=0-1023'}});
+    out.segStatus = rs.status;
+    out.segCT = rs.headers.get('Content-Type') || '';
+    var buf = await rs.arrayBuffer();
+    out.segBytes = buf.byteLength;
+    var b = new Uint8Array(buf);
+    out.segIsTS = b.length>0 && b[0]===0x47;
+  }
+  return out;
+}
+
+function pickSource(sources){
+  if(!sources || !sources.length) return null;
+  // Prefer an .m3u8 source; first one wins (backend order already applied outside)
+  for(var i=0;i<sources.length;i++){
+    var u = sources[i].url || sources[i].file || sources[i].src || '';
+    if(u && u.indexOf('.m3u8')!==-1) return sources[i];
+  }
+  return sources[0];
+}
+
+async function resolveTitle(id, type, extra, logId){
+  for(var b=0;b<BACKENDS.length;b++){
+    var backend = BACKENDS[b];
+    log(logId, '['+backend+'] provider fetch…');
+    var res;
+    try{ res = await fetchProvider(backend, id, type, extra); }
+    catch(e){ log(logId, '['+backend+'] FETCH ERROR: '+e.message); continue; }
+    var data = res.data && res.data.data ? res.data.data : null;
+    var sources = data && data.sources ? data.sources : [];
+    var caps = data && data.captions ? data.captions : [];
+    log(logId, '['+backend+'] provider HTTP '+res.status+', sources='+sources.length+', captions='+caps.length);
+    if(!sources.length) continue;
+    var src = pickSource(sources);
+    var url = src.url || src.file || src.src || '';
+    if(!url) continue;
+    log(logId, '['+backend+'] chosen quality="'+(src.quality||'')+'", host='+hostOf(url));
+    var chk;
+    try{ chk = await checkMasterAndSegment(url); }
+    catch(e){ log(logId, '['+backend+'] master/segment FETCH ERROR: '+e.message); continue; }
+    log(logId, '['+backend+'] master HTTP '+chk.masterStatus+' ('+chk.masterCT+'), m3u8='+chk.isM3U8+', EXTINF='+chk.extinfCount+', segments listed='+chk.segCount);
+    if(chk.segStatus !== undefined){
+      log(logId, '['+backend+'] first segment HTTP '+chk.segStatus+' ('+chk.segCT+'), ext='+chk.segExt+', range bytes='+chk.segBytes+', TS sync byte='+chk.segIsTS);
+    }
+    if(chk.masterStatus===200 && chk.isM3U8 && chk.segCount>0){
+      return {backend:backend, src:src, url:url, captions:caps, check:chk};
+    }
+    log(logId, '['+backend+'] master/segment check FAILED — trying next backend…');
+  }
+  return null;
+}
+
+function showCaptions(id, caps){
+  var el = document.getElementById('caps'+id);
+  if(!caps || !caps.length){ el.textContent = 'Captions: none returned.'; return; }
+  var lines = ['Captions: '+caps.length+' (labels as returned — label/language mismatch seen, verify text before trusting):'];
+  for(var i=0;i<Math.min(caps.length,12);i++){
+    lines.push('  - label="'+(caps[i].label||'')+'" language="'+(caps[i].language||caps[i].lang||'')+'" host='+hostOf(caps[i].file||caps[i].url||caps[i].src||''));
+  }
+  if(caps.length>12) lines.push('  … +'+(caps.length-12)+' more');
+  el.textContent = lines.join('\n');
+}
+
+function attachCaptions(video, caps){
+  // Remove old tracks
+  var old = video.querySelectorAll('track'); for(var i=0;i<old.length;i++) old[i].remove();
+  if(!caps) return;
+  var added = 0;
+  for(var i=0;i<caps.length && added<30;i++){
+    var f = caps[i].file || caps[i].url || caps[i].src || '';
+    if(!f) continue;
+    var t = document.createElement('track');
+    t.kind = 'subtitles';
+    t.label = caps[i].label || caps[i].language || ('track '+(i+1));
+    t.srclang = (caps[i].language||'en').slice(0,2).toLowerCase();
+    t.src = f;
+    if(added===0) t.default = true;
+    video.appendChild(t);
+    added++;
+  }
+}
+
+async function playTitle(id, type, extra, btn){
+  var logId = 'log'+id, vidId = 'v'+id;
+  clearLog(logId);
+  var video = document.getElementById(vidId);
+  log(logId, 'Resolving TMDB '+id+' ('+type+') — backends: '+BACKENDS.join(' → '));
+  var res = await resolveTitle(id, type, extra, logId);
+  if(!res){ log(logId, 'RESULT: NO PLAYABLE BACKEND (all empty/failed).'); return; }
+  log(logId, 'RESULT: backend='+res.backend+' — loading into hls.js…');
+  showCaptions(id, res.captions);
+  attachCaptions(video, res.captions);
+  if(hlsInstances[id]){ try{ hlsInstances[id].destroy(); }catch(e){} }
+  if(window.Hls && Hls.isSupported()){
+    var hls = new Hls({enableWorker:true});
+    hlsInstances[id]=hls;
+    hls.on(Hls.Events.MANIFEST_PARSED, function(){ log(logId, 'hls.js MANIFEST_PARSED, duration='+video.duration); video.play().catch(function(e){ log(logId, 'play() rejected: '+e.message); }); });
+    hls.on(Hls.Events.ERROR, function(ev, data){ log(logId, 'hls.js ERROR type='+data.type+' details='+data.details+' fatal='+data.fatal); });
+    hls.loadSource(res.url);
+    hls.attachMedia(video);
+  } else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    video.src = res.url;
+    video.addEventListener('loadedmetadata', function(){ log(logId, 'native HLS loadedmetadata, duration='+video.duration); }, {once:true});
+    video.play().catch(function(e){ log(logId, 'play() rejected: '+e.message); });
+  } else {
+    log(logId, 'RESULT: HLS not supported in this browser.');
+  }
+  var tick = setInterval(function(){
+    if(video.paused && video.currentTime===0) return;
+    log(logId, 'time='+video.currentTime.toFixed(1)+'s paused='+video.paused+' readyState='+video.readyState+' video='+video.videoWidth+'x'+video.videoHeight);
+    if(video.currentTime>30) clearInterval(tick);
+  }, 5000);
+}
+
+async function runAllChecks(){
+  var el = document.getElementById('allLog'); el.textContent='';
+  var jobs = [
+    ['550','movie',null],
+    ['969681','movie',null],
+    ['1396','tv',{season:1,episode:1}]
+  ];
+  for(var i=0;i<jobs.length;i++){
+    var id=jobs[i][0], type=jobs[i][1], extra=jobs[i][2];
+    el.textContent += '--- TMDB '+id+' ('+type+') ---\n';
+    var res = await resolveTitle(id, type, extra, 'allLog');
+    el.textContent += '>>> TMDB '+id+': '+(res ? ('PLAYABLE via '+res.backend+' quality="'+(res.src.quality||'')+'" host='+hostOf(res.url)+' master='+res.check.masterStatus+' seg='+res.check.segStatus+' TS='+res.check.segIsTS+' captions='+(res.captions?res.captions.length:0)) : 'NO PLAYABLE BACKEND')+'\n';
+  }
+}
+</script>
+</body>
+</html>
