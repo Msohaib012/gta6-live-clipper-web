@@ -70,5 +70,74 @@
 </div>
 
 <p style="color:#999;font-size:13px">Staging spike only. No live player, Worker, or site was touched. KissKH branch: present in NetOut's code but untriggered by every title probed (18 series S1 files, 0 kisskh.megaplay hits) — if a title with a genuine kisskh.megaplay entry is found later, its exact URL must be used, never a guessed one.</p>
+
+<h1 style="margin-top:36px">FlixHub server model — extension (verified from FlixHub's own provider code)</h1>
+<div class="note">
+  <b>Mapping (read verbatim from FlixHub's served provider files, 2026-12-06):</b><br>
+  FlixScape → <code>web.screenscape.fun/embed</code> (TMDB id, type, season/episode; dub adds <code>&amp;lan=</code>) ·
+  Rift → <b>Vidrift rebrand</b> → <code>embed.vidrift.net/embed/…</code> (same host NetOut falls back to; params <code>brand=FlixHUB</code>, <code>download=1</code>) ·
+  Vidly → <code>vidly.pro/movie|tv/…</code> (autoplay/theme params; AniList variant for anime without TMDB id) ·
+  ZXC → <code>zxcstream.xyz/player/…</code> (dub adds <code>&amp;dubLang=</code>) ·
+  VersePlay → <code>modiplay.xyz</code> embeds (TV primary <code>rozgarlelo</code>, backup <code>cineverse</code>; movies reversed; 10s backup timer) ·
+  NetOut → <b>VidOut</b> → <code>vidout.pages.dev/movie|tv/…</code> (the same VidOut player NetOut itself uses).<br>
+  FlixHub auto-failover chain in its own code: FlixScape → Rift → Vidly → VersePlay → NetOut.<br>
+  <b>VM evidence warnings (browser test decides):</b> Screenscape = Cloudflare challenge 403 from VM egress. Vidrift = 403 Forbidden from VM egress. ZXC = unreachable from VM (HTTP 000). Vidly TV and VersePlay TV fetches returned a <i>different show's title</i> ("Unicorn Academy") — content identity is suspect for TV 316945 on those two; verify the picture/title in the browser, never assume. Vidly/VersePlay movie fetches returned the correct Madoka title. Vidout returned a real player page for both titles.
+</div>
+
+<h2>4) FlixHub servers — Catch Me at the Ballpark! TV 316945, S1E1</h2>
+<div class="grid">
+  <div class="panel"><h3>FlixScape (screenscape)</h3>
+    <iframe src="https://web.screenscape.fun/embed?tmdb=316945&amp;type=tv&amp;s=1&amp;e=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 403 Cloudflare challenge. Browser may refuse or challenge.</div>
+  </div>
+  <div class="panel"><h3>Rift = Vidrift</h3>
+    <iframe src="https://embed.vidrift.net/embed/tv/316945/1/1?brand=FlixHUB&amp;download=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 403 Forbidden. Browser test decides.</div>
+  </div>
+  <div class="panel"><h3>Vidly — IDENTITY SUSPECT</h3>
+    <iframe src="https://vidly.pro/tv/316945/1/1?autoplay=1&amp;theme=aurora&amp;nextEpisode=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM fetch showed a different show's title. Check the picture/title in the browser.</div>
+  </div>
+  <div class="panel"><h3>ZXC</h3>
+    <iframe src="https://zxcstream.xyz/player/tv/316945/1/1?autoplay=true&amp;back=false&amp;color=fafafa&amp;server=1&amp;domainAd=zxcstream.icu" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: unreachable (HTTP 000). Browser test decides.</div>
+  </div>
+  <div class="panel"><h3>VersePlay (modiplay, primary) — IDENTITY SUSPECT</h3>
+    <iframe src="https://rozgarlelo.modiplay.xyz/embed/tmdb/tv?id=316945&amp;s=1&amp;e=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM fetch showed a different show's title. Check the picture/title in the browser. Backup: cineverse.modiplay.xyz.</div>
+  </div>
+  <div class="panel"><h3>NetOut = VidOut</h3>
+    <iframe src="https://vidout.pages.dev/tv/316945/S1/E1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 200, real player page.</div>
+  </div>
+</div>
+
+<h2>5) FlixHub servers — Madoka movie 822653</h2>
+<div class="grid">
+  <div class="panel"><h3>FlixScape (screenscape)</h3>
+    <iframe src="https://web.screenscape.fun/embed?tmdb=822653&amp;type=movie" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 403 Cloudflare challenge. Browser may refuse or challenge.</div>
+  </div>
+  <div class="panel"><h3>Rift = Vidrift</h3>
+    <iframe src="https://embed.vidrift.net/embed/movie/822653?brand=FlixHUB&amp;download=1" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 403 Forbidden. Browser test decides.</div>
+  </div>
+  <div class="panel"><h3>Vidly</h3>
+    <iframe src="https://vidly.pro/movie/822653?autoplay=1&amp;theme=aurora" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: title matched Madoka, but page payload contained not-found markers. Browser test decides.</div>
+  </div>
+  <div class="panel"><h3>ZXC</h3>
+    <iframe src="https://zxcstream.xyz/player/movie/822653?autoplay=true&amp;back=false&amp;color=fafafa&amp;server=1&amp;domainAd=zxcstream.icu" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: unreachable (HTTP 000). Browser test decides.</div>
+  </div>
+  <div class="panel"><h3>VersePlay (modiplay, primary)</h3>
+    <iframe src="https://cineverse.modiplay.xyz/embed/tmdb/movie?id=822653" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: title matched Madoka. Backup: rozgarlelo.modiplay.xyz.</div>
+  </div>
+  <div class="panel"><h3>NetOut = VidOut</h3>
+    <iframe src="https://vidout.pages.dev/movie/822653" allow="encrypted-media; autoplay *; fullscreen *" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <div class="status">VM: 200, real player page.</div>
+  </div>
+</div>
 </body>
 </html>
