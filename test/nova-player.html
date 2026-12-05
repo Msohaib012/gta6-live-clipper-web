@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.103</title>
+<title>Nova Player — v6.104</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,13 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.104 (TEST player only): Rivestream native lane, AFTER Prime and
+   BEFORE the embed servers — browser-direct resolve (no Worker: VidBolt
+   proved Worker egress gets a Cloudflare challenge), backends cycle
+   citadel -> primevids -> asiacloud -> riven, captions ride the
+   streams' subtitles array into the existing subtitle menu. Vega
+   fallback indices moved to serverIndex("hindi") — Rivestream shifted
+   Vega from index 4 to 5. NOT live: no Worker deploy. */
 /* v6.103: v6.102 + caption placement follows the rendered picture — in
    PORTRAIT fullscreen the picture is letterboxed and #cueWrap (fixed,
    bottom:0) sat at the very bottom of the screen, on the control bar,
@@ -890,7 +897,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.103"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.104"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1128,12 +1135,13 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 7 (Vidstuck embed removed v6.9: looked identical to our own player) ============ */
+/* ============ servers — 8 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
   { id: "velvet",   name: "Velvet",   lane: "native", rw: "moviebox", ds: "Native stream" },
   { id: "castle",   name: "Prime",    lane: "native", rw: "castletv", ds: "Native stream" },
+  { id: "rivestream", name: "Rivestream", lane: "native", rw: "rivestream", ds: "Native stream" },
   { id: "hindi",    name: "Vega", lane: "embed", ds: "Embed player" },
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" }
@@ -1251,10 +1259,54 @@ function fetchJSON(url, ms){
     .catch(function(){ if (!done) { done = true; clearTimeout(to); res(null); } });
   });
 }
+/* v6.104: Rivestream lane (TEST player only) — browser-direct resolve.
+   VidBolt's API answers server egress with a Cloudflare challenge, so
+   this lane NEVER goes through a Worker: the browser fetches the
+   Rivestream scrapper API directly (CORS is open) and cycles backends
+   citadel -> primevids -> asiacloud -> riven; the first backend with
+   usable HLS sources wins. Response shape (verified on the staging
+   spike page): { data: { sources: [{url, quality}], captions:
+   [{label, language, file}] } }. Caption/audio labels are provider
+   labels only — never verified against the actual audio or text (one
+   spike finding: a file named Arabic.vtt carried an Albanian label).
+   A backend that answers HTTP 200 with no sources is a resolved empty
+   (try the next backend); only when no backend answered at all is the
+   lane "unreachable" (retry, never crossed — v6.80 rule). */
+var RIVER_API = "https://scrapper.rivestream.app/api";
+var RIVER_BACKENDS = ["citadel", "primevids", "asiacloud", "riven"];
+function probeRivestream(){
+  var answered = false;
+  function tryBackend(i){
+    if (i >= RIVER_BACKENDS.length) return Promise.resolve(answered ? { ok: false, streams: [], unreachable: false } : { ok: false, streams: [], unreachable: true });
+    var q = "provider=" + encodeURIComponent(RIVER_BACKENDS[i]) + "&id=" + MEDIA_TMDB;
+    if (MEDIA_TYPE === "tv") q += "&season=" + MEDIA_SEASON + "&episode=" + MEDIA_EPISODE;
+    return fetchJSON(RIVER_API + "/provider?" + q, 8000).then(function(d){
+      if (!d) return tryBackend(i + 1);
+      answered = true;
+      var data = d.data || null;
+      var sources = (data && data.sources) || [];
+      var caps = (data && data.captions) || [];
+      var subs = caps.map(function(c){ return { url: c.file || c.url || c.src || "", lang: c.language || c.lang || "", label: c.label || c.name || "" }; }).filter(function(x){ return !!x.url; });
+      var list = [];
+      sources.forEach(function(s){
+        var u = s.url || s.file || s.src || "";
+        if (!u) return;
+        list.push({ url: u, name: s.name || "", quality: s.quality || "", format: /\.m3u8/i.test(u) ? "hls" : "", subtitles: subs });
+      });
+      var m3u8 = list.filter(function(s){ return /\.m3u8/i.test(s.url); });
+      var rest = list.filter(function(s){ return !/\.m3u8/i.test(s.url); });
+      list = m3u8.concat(rest);
+      if (!list.length) return tryBackend(i + 1);
+      return { ok: true, streams: list, raw: d };
+    }).catch(function(){ return tryBackend(i + 1); });
+  }
+  return tryBackend(0);
+}
 function fetchJSONProxy(url, ms){ return fetchJSON(WORKER + encodeURIComponent(url), ms); }
 function probeRW(srv){
   var provider = srv.rw;
   if (provider === "thugtv") return probeArenaHls();
+  if (provider === "rivestream") return probeRivestream();
   var url;
   if (provider === "moviebox") url = streamsUrl(VELVET_API, provider);
   else url = streamsUrl(CASTLE_API, provider);
@@ -1644,7 +1696,7 @@ var probeDone = 0, probeTotal = 0;
        launcher stays, late probes adopt it below, and a tap never opens
        the empty embed server. A missing cross is NOT proof a server
        works — it also means its probe never finished. */
-    if (bestIdx < 0 && probeDone >= probeTotal) bestIdx = 4; /* Vega, first embed server */
+    if (bestIdx < 0 && probeDone >= probeTotal) bestIdx = serverIndex("hindi"); /* Vega, first embed server (v6.104: no longer hardcoded 4 — Rivestream shifted it) */
     if (bestIdx < 0) { setStatus("Checking servers..."); if (!curServer) setSrcLine("SERVER", 0); lauReadyIdx = -1; }
     else { setStatus("Ready"); if (!curServer) setSrcLine(SERVERS[bestIdx].name, bestIdx); lauReadyIdx = bestIdx; }
     renderSrvPanel();
@@ -1667,7 +1719,7 @@ var probeDone = 0, probeTotal = 0;
       return;
     }
     if (probeDone >= probeTotal) {
-      bestIdx = 4; /* all natives resolved dead — Vega fallback, as before */
+      bestIdx = serverIndex("hindi"); /* all natives resolved dead — Vega fallback, as before (v6.104: no longer hardcoded 4) */
       setStatus("Ready"); if (!curServer) setSrcLine(SERVERS[bestIdx].name, bestIdx);
       renderSrvPanel();
       lauReadyIdx = bestIdx;
