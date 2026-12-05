@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HDPlay4u embed spike</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,sans-serif}
+  #bar{padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  button{padding:8px 14px;font-size:15px;cursor:pointer}
+  #frame{width:100%;height:calc(100% - 52px);border:0;display:block;background:#000}
+</style>
+</head>
+<body>
+<div id="bar">
+  <strong>HDPlay4u embed spike</strong>
+  <button id="btnMovie" type="button">Load movie: Chhaava</button>
+  <button id="btnTv" type="button">Load TV: Dark S01E01</button>
+  <span id="cur">Current: Chhaava (movie)</span>
+</div>
+<iframe id="frame" src="https://hdplay4u.tv/watch/tt27922706?autoplay=1" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen title="HDPlay4u spike player"></iframe>
+<script>
+  var f = document.getElementById('frame'), cur = document.getElementById('cur');
+  document.getElementById('btnMovie').addEventListener('click', function () {
+    f.src = 'https://hdplay4u.tv/watch/tt27922706?autoplay=1';
+    cur.textContent = 'Current: Chhaava (movie)';
+  });
+  document.getElementById('btnTv').addEventListener('click', function () {
+    f.src = 'https://hdplay4u.tv/series/tt5753856/s-01/ep-01?autoplay=1';
+    cur.textContent = 'Current: Dark S01E01';
+  });
+</script>
+</body>
+</html>
