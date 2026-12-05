@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.109</title>
+<title>Nova Player — v6.110</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,21 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.110 (TEST player only): fake-switch fix (his report — an Arenaflix
+   tap on 550/1396 never checked, the panel stayed on Prime, and every
+   retry restarted the picture from 0). (1) Cross: playNative with no
+   usable stream now crosses the lane like a resolved-empty probe, and a
+   superseded probe promise can no longer lift a cross or revive stale
+   streams — only the latest probe for a lane may write PROBE/LANE_DEAD.
+   Unreachable/timeout answers still never cross (v6.80 rule: a timeout
+   is not an answer). (2) Resume: the position of a played stream is
+   saved before any server switch and restored (seek once the new stream
+   is ready) when the fallback starts; episode switches, returns to the
+   launcher and embed lanes reset it. (3) Toasts: when a failover chain
+   lands, the first 'playing' event toasts "Playing on <actual server>"
+   and the header label is re-asserted to the playing server, so no toast
+   names a failed/requested lane as the one playing. v6.109 comment below
+   is history. */
 /* v6.109 (TEST player only): Vidout REMOVED, NetOut ADDED in the same
    position (after Vidrift, before Rift) per the user's explicit order
    ("Vidout nahi, NetOut ka use karo"). Vidout's direct embed failed on
@@ -963,7 +978,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.109"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.110"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1201,7 +1216,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1446,7 +1461,12 @@ var PROBE_P = {};
 function probeLane(srv, fresh){
   var key = srv.id + "|" + MEDIA_TYPE + ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE;
   if (fresh || !PROBE_P[key]) {
-    PROBE_P[key] = probeRW(srv).then(function(r){
+    /* v6.110: only the LATEST probe for this lane may write — a superseded
+       promise resolving late (ok, with stale streams) used to lift a
+       cross the playback failure had earned and revive dead streams in
+       PROBE, so the lane looked selectable again after failing. */
+    var chained = probeRW(srv).then(function(r){
+      if (PROBE_P[key] !== chained) return r;
       PROBE[srv.id] = r;
       harvestTitleSubs();
       /* v6.72: the cross follows the LAST probe answer too — a lane the
@@ -1460,6 +1480,7 @@ function probeLane(srv, fresh){
       if (r.ok) delete LANE_DEAD[srv.id]; else if (!r.unreachable) LANE_DEAD[srv.id] = true;
       return r;
     });
+    PROBE_P[key] = chained;
   }
   return PROBE_P[key];
 }
@@ -2003,6 +2024,7 @@ function switchEpisode(s, e){
   PROBE = {};
   destroyPreload();
   hlsFailed = false;
+  resumePos = 0; failoverToast = false; /* v6.110: a new episode starts at 0 — never resume the previous episode's position, and no stale failover toast */
   var q = new URLSearchParams(location.search);
   q.set("type", "tv"); q.set("tmdb", MEDIA_TMDB); q.set("s", String(s)); q.set("e", String(e));
   history.replaceState(null, "", location.pathname + "?" + q.toString());
@@ -2058,6 +2080,13 @@ var chainActive = false, deferredLanes = {}, adoptedDeferred = {};
    stream failed, dead embed), never on a mere probe reading; cleared
    when the lane plays again or the episode changes. */
 var LANE_DEAD = {};
+/* v6.110: resumePos = position (seconds) of a stream that actually played,
+   saved before a server switch so a failure fallback resumes there
+   instead of restarting at 0; consumed by the next native start, reset
+   on episode switch, launcher return and embed lanes. failoverToast =
+   a failover chain is in flight — the first 'playing' event after it
+   names the server actually playing. */
+var resumePos = 0, failoverToast = false;
 /* v6.65: splash hold — the launcher stays visible as a FAKE (cosmetic)
    animation while the direct chain loads behind it, and hides on first
    playback or after 3s. It never gates the pick.
@@ -2673,13 +2702,17 @@ function maybePreload(){
    is left does it fail over to the next server. */
 var triedStreamIdx = {};
 function failStream(why){
+  /* v6.110: save the played position before trying the lane's next stream
+     — the failed stream may have played minutes in, and its replacement
+     must resume there. The >1s guard keeps a never-started load at 0. */
+  try { if (video && isFinite(video.currentTime) && video.currentTime > 1) resumePos = video.currentTime; } catch (e) {}
   try {
     if (isNativeLane() && curStreams && curStreams.length) {
       for (var i = 0; i < curStreams.length; i++) {
         if (!triedStreamIdx[i]) {
           triedStreamIdx[i] = true;
           curStreamIdx = i;
-          playPickedStream(curStreams[i], 0, true);
+          playPickedStream(curStreams[i], resumePos, true);
           return;
         }
       }
@@ -2690,7 +2723,10 @@ function failStream(why){
 }
 function playNative(streams){
   curStreams = streams.map(parseStream).filter(function(x){ return x.url; });
-  if (!curStreams.length) { failoverFrom(curServer, "No streams found on this server"); return; }
+  /* v6.110: no usable stream after parsing is a resolved empty, like the
+     probe-empty branch — cross the lane (Velvet pattern) instead of
+     failing over with the lane still looking selectable. */
+  if (!curStreams.length) { LANE_DEAD[curServer] = true; failoverFrom(curServer, "No streams found on this server"); return; }
   triedStreamIdx = {}; /* fresh lane attempt — every stream untried */
   var pick = curStreams[0], hi = -1;
   for (var i = 0; i < curStreams.length; i++) if (/hindi/i.test(curStreams[i].lang)) { hi = i; break; }
@@ -2701,11 +2737,12 @@ function playNative(streams){
   curStreamIdx = curStreams.indexOf(pick);
   /* v6.6: MP4 lanes have no HLS levels; show the picked stream's quality. */
   if (pick.qual && !pick.force) qualityLabel = pick.qual;
-  playPickedStream(pick, 0, true);
+  playPickedStream(pick, resumePos, true); resumePos = 0; /* v6.110: resume position consumed by the new stream's seek */
   applyLaneChrome();
 }
 function playEmbed(srv){
   chainActive = false; /* an embed is showing — the chain resolved; its watchdog re-arms it on failure */
+  resumePos = 0; failoverToast = false; /* v6.110: an embed cannot resume a position (cross-origin) and its playback is unobservable — no stale resume, no later toast for this chain */
   var url = embedUrl(srv);
   if (!url) { toast("Embed URL could not be built"); return; }
   /* v6.8: stop the native surface — a hidden video keeps playing audio. */
@@ -2790,8 +2827,10 @@ function nextFailoverCandidate(failedId){
 }
 function failoverFrom(failedId, why){
   chainActive = true;
+  failoverToast = true; /* v6.110: a failover is in flight — the first 'playing' event names the server that actually lands */
   var next = nextFailoverCandidate(failedId);
   if (!next) {
+    failoverToast = false; /* nothing plays — no actual-server toast may fire later */
     toast((why ? why + " — " : "") + "No server responded. Please choose a server.");
     renderSrvPanel(); $("launcher").classList.remove("hidden"); openPop("srvPanel");
     return;
@@ -2805,6 +2844,11 @@ function openPlayer(srvId, manual){
   /* v6.33: adopt a launcher preload for this server when present — the
      stream is already loading/buffered, so no second load happens. */
   var usePre = preload && preload.srvId === srvId && !hlsFailed;
+  /* v6.110: save the played position BEFORE stopAll() wipes the video —
+     a probe/playback failure below fails over through openPlayer again,
+     and the fallback must resume here, not at 0. The >1s guard keeps a
+     fresh/never-played load from clobbering a saved position mid-chain. */
+  try { if (playedOnce && video && isFinite(video.currentTime) && video.currentTime > 1) resumePos = video.currentTime; } catch (e) {}
   if (preload && !usePre) destroyPreload();
   stopAll(!!usePre);
   curServer = srvId;
@@ -2903,6 +2947,7 @@ function openPlayer(srvId, manual){
 function backToLauncher(){
   destroyPreload();
   stopAll();
+  resumePos = 0; failoverToast = false; /* v6.110: leaving to the launcher is a fresh start */
   disarmWatchdog();
   closeAllSheets();
   $("launcher").classList.remove("hidden");
@@ -3136,7 +3181,7 @@ function armChainGuard(){
   }, 35000);
 }
 video.addEventListener("timeupdate", function(){ try { stuckLastTime = video.currentTime; } catch (e) {} });
-video.addEventListener("playing", function(){ showSpin(false); clearTimeout(playWatchdog); playWatchdog = null; chainActive = false; if (splashHold) { if (document.hidden) { /* v6.67: do not hide unseen — the visibility handler shows it on return */ } else maybeClearSplash(); /* v6.77: dismiss on playback, but not before the minimum beat and never with sound behind the splash — the old at-once dismiss (v6.75) made the launcher flash by unseen on fast nets */ } stuckLastTime = video.currentTime || 0; playedOnce = true; armStuckWatch(); delete LANE_DEAD[curServer]; /* v6.71: it plays — the cross lifts */ if ($("srvPanel") && $("srvPanel").classList.contains("open")) renderSrvPanel(); });
+video.addEventListener("playing", function(){ showSpin(false); clearTimeout(playWatchdog); playWatchdog = null; chainActive = false; if (splashHold) { if (document.hidden) { /* v6.67: do not hide unseen — the visibility handler shows it on return */ } else maybeClearSplash(); /* v6.77: dismiss on playback, but not before the minimum beat and never with sound behind the splash — the old at-once dismiss (v6.75) made the launcher flash by unseen on fast nets */ } stuckLastTime = video.currentTime || 0; playedOnce = true; armStuckWatch(); delete LANE_DEAD[curServer]; /* v6.71: it plays — the cross lifts */ if (failoverToast) { failoverToast = false; try { setSrcLine(serverName(curServer), serverIndex(curServer)); } catch (e) {} toast("Playing on " + serverName(curServer)); } /* v6.110: name the ACTUAL playing server — the failover toasts only ever named candidates being tried */ if ($("srvPanel") && $("srvPanel").classList.contains("open")) renderSrvPanel(); });
   video.addEventListener("canplay", function(){ if (video.readyState >= 3) showSpin(false); });
 video.addEventListener("waiting", function(){ if (isNativeLane()) showSpin(true); });
 video.addEventListener("progress", function(){ lastProgressAt = Date.now(); }); /* v6.80: bytes-arriving signal for the stuck/chain-guard gates */
