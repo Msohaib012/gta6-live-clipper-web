@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.107</title>
+<title>Nova Player — v6.108</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,19 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.108 (TEST player only): three more embed lanes after Vidrift, in
+   this order — Vidout, Rift, Vidly. URL patterns verified verbatim
+   from the providers' own files: Vidout from FlixHub providers/netout.js
+   (vidout.pages.dev/tv/{id}/S{season}/E{episode}, /movie/{id}, no params);
+   Rift from FlixHub providers/vidrift.js (Vidrift rebrand:
+   embed.vidrift.net/embed/tv|movie/… + brand=FlixHUB & download=1;
+   cosmetic brandLogo/brandColor params omitted); Vidly from FlixHub
+   providers/vidly.js (vidly.pro/tv/{id}/{s}/{e}?autoplay=1&theme=aurora
+   &nextEpisode=1, movie ?autoplay=1&theme=aurora). TMDB-id variants
+   only — no AniList variant. Vidly is PLAYBACK-UNPROVEN (spike browser
+   test: TV served a wrong show + no-server error; movie showed the
+   correct title but no playback) — wired per the user's explicit order,
+   never claim it plays. v6.107 topbar pass-through fix untouched. */
 /* v6.107 (TEST player only): embed-lane topbar pass-through — see the
    #vw.embed #topbar rule above. #botblock/#centerCtl need no change:
    applyLaneChrome gives them .hidden (display:none) on embed lanes, so
@@ -934,7 +947,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.107"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.108"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1172,7 +1185,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 9 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1182,7 +1195,10 @@ var SERVERS = [
   { id: "hindi",    name: "Vega", lane: "embed", ds: "Embed player" },
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
-  { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" }
+  { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" },
+  { id: "vidout",   name: "Vidout",  lane: "embed", ds: "Alternative" },
+  { id: "rift",     name: "Rift",    lane: "embed", ds: "Alternative" },
+  { id: "vidly",    name: "Vidly",   lane: "embed", ds: "Alternative" }
 ];
 var CASTLE_API = "https://castle-api.mrbetadecodes.workers.dev";
 var VELVET_API = "https://moviebox-api.mkdrivedata.workers.dev";
@@ -1208,6 +1224,18 @@ function embedUrl(srv){
   if (srv === "vidrift") {
     if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?exit=1";
     return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?exit=1";
+  }
+  if (srv === "vidout") {
+    if (MEDIA_TYPE === "tv") return "https://vidout.pages.dev/tv/" + MEDIA_TMDB + "/S" + MEDIA_SEASON + "/E" + MEDIA_EPISODE;
+    return "https://vidout.pages.dev/movie/" + MEDIA_TMDB;
+  }
+  if (srv === "rift") {
+    if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?brand=FlixHUB&download=1";
+    return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?brand=FlixHUB&download=1";
+  }
+  if (srv === "vidly") {
+    if (MEDIA_TYPE === "tv") return "https://vidly.pro/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?autoplay=1&theme=aurora&nextEpisode=1";
+    return "https://vidly.pro/movie/" + MEDIA_TMDB + "?autoplay=1&theme=aurora";
   }
   return null;
 }
