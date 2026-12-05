@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.106</title>
+<title>Nova Player — v6.107</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -61,6 +61,19 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
 #vw.embed #topbar .topdiv{display:none}
 #vw.embed #topbar #btnEpsTop{display:none}
 #vw.embed #topbar .cbtn svg{filter:drop-shadow(0 1px 3px rgba(0,0,0,.85))}
+/* v6.107 (TEST player only): on embed lanes the topbar is a full-width
+   container painted above the iframe, but it holds only the cloud
+   button — its empty area (incl. the .sp spacer) used to swallow every
+   tap in the top band, so the embed's own header buttons (Vidrift
+   Audio & Subtitles / Quality / Next Episode) did nothing and the tap
+   died in the #vw handler's topbar early-return. The container now
+   lets taps pass through to the iframe; Nova's own buttons keep
+   pointer-events:auto via .cbtn, so the cloud button still opens the
+   Servers panel exactly as before. The bar stays forced-visible
+   (setBars) — only its empty area is pass-through. Native lanes
+   untouched. Follows the existing #grad pointer-events:none pattern. */
+#vw.embed #topbar{pointer-events:none}
+#vw.embed #topbar .cbtn{pointer-events:auto}
 
 /* ===== control buttons (cP) ===== */
 .cbtn{position:relative;display:flex;align-items:center;justify-content:center;color:var(--fg);
@@ -145,6 +158,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.107 (TEST player only): embed-lane topbar pass-through — see the
+   #vw.embed #topbar rule above. #botblock/#centerCtl need no change:
+   applyLaneChrome gives them .hidden (display:none) on embed lanes, so
+   they intercept nothing. The cloud button's overlap with the tail of
+   Vidrift's Next Episode button is unchanged (tail only, reported). */
 /* v6.106 (TEST player only): Vidrift embed lane, LAST position after
    Onyx — the anime path NetOut uses: embed.vidrift.net/embed/tv/{id}/
    {season}/{episode} and /embed/movie/{id}, both +?exit=1 (NetOut's own
@@ -916,7 +934,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.106"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.107"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
