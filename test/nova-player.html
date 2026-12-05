@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.104</title>
+<title>Nova Player — v6.105</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,6 +145,15 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.105 (TEST player only): Rivestream audio languages — the lane's
+   sources carry no name, only quality strings like "720p | Hindi", so
+   parseStream() read every stream as "Unknown" and the Audio sheet
+   showed nothing. probeRivestream now gives each stream the bracketed
+   language from its quality string (the Castle/Prime separate-streams
+   pattern), so every language variant lists in Audio and switches via
+   the existing selectAudio path. Full quality string stays in
+   `quality`; same-language resolutions stay reachable via HLS levels.
+   Labels are provider claims only, never verified spoken audio. */
 /* v6.104 (TEST player only): Rivestream native lane, AFTER Prime and
    BEFORE the embed servers — browser-direct resolve (no Worker: VidBolt
    proved Worker egress gets a Cloudflare challenge), backends cycle
@@ -897,7 +906,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.104"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.105"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1291,7 +1300,28 @@ function probeRivestream(){
       sources.forEach(function(s){
         var u = s.url || s.file || s.src || "";
         if (!u) return;
-        list.push({ url: u, name: s.name || "", quality: s.quality || "", format: /\.m3u8/i.test(u) ? "hls" : "", subtitles: subs });
+        /* v6.105: Rivestream sources carry no name — only a quality
+           string like "720p | Hindi". parseStream() derives the
+           Audio-menu language from the stream NAME in brackets (the
+           Castle/Prime pattern: separate probe streams per language),
+           so without a bracketed name every Rivestream stream parsed
+           as "Unknown" and audioTracks() skipped them all — the Audio
+           sheet showed nothing. Give each stream the bracketed
+           language from its quality string, so every language variant
+           appears in Audio and switches through the existing
+           selectAudio stream path (same position, same server,
+           subtitles attached). The full quality string stays in
+           `quality`; resolution variants within one language stay
+           reachable through the HLS levels in the Quality menu.
+           Labels are provider claims only — never verified spoken
+           audio. */
+        var qstr = s.quality || "";
+        var langPart = "";
+        var pipe = qstr.indexOf("|");
+        if (pipe >= 0) langPart = qstr.substring(pipe + 1).trim();
+        var nm = s.name || "";
+        if (!nm && langPart) nm = "[" + langPart + "]";
+        list.push({ url: u, name: nm, quality: qstr, format: /\.m3u8/i.test(u) ? "hls" : "", subtitles: subs });
       });
       var m3u8 = list.filter(function(s){ return /\.m3u8/i.test(s.url); });
       var rest = list.filter(function(s){ return !/\.m3u8/i.test(s.url); });
