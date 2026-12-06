@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nxsha Sandbox Spike (Portrait Box) — Swapped (2026), TMDB 1007757</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    color: #eee;
+    font: 14px/1.5 system-ui, sans-serif;
+  }
+  #note {
+    padding: 10px 12px;
+    color: #aaa;
+  }
+  #note b { color: #eee; }
+  /* Portrait box via viewport widening: the Nxsha player hides its
+     control bar only when the embed viewport is portrait AND narrower
+     than 640px (Tailwind portrait:max-sm:hidden). The iframe is laid
+     out 660px wide (so the <640px rule does not apply) and 1000px
+     tall (portrait), then scaled down to the wrapper's width with
+     transform-origin top left. No rotation, no fixed wrapper, no
+     landscape box — a normal scrolling page, phone held upright. */
+  .scale-wrapper {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    background: #000;
+  }
+  #video-iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 660px;
+    height: 1000px;
+    border: none;
+    display: block;
+    transform-origin: top left;
+  }
+</style>
+</head>
+<body>
+<div id="note"><b>Test-only spike — portrait-box variant.</b> Same Nxsha embed, phone held upright (portrait). The frame is laid out 660px wide and scaled to fit, so the player's portrait-hiding rule does not apply. Observe: playback, picture, bottom control bar, pop-up ads.</div>
+<div class="scale-wrapper" id="scale-wrapper">
+  <iframe id="video-iframe"
+    src="https://nxsha.space/embed/movie/1007757?color=netflix"
+    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+    referrerpolicy="no-referrer-when-downgrade"
+    allowfullscreen></iframe>
+</div>
+<script>
+  // Viewport widening: scale the 660x1000 layout down to the wrapper
+  // width, and set the wrapper height so the page flows correctly.
+  (function () {
+    var LAYOUT_W = 660;
+    var LAYOUT_H = 1000;
+    var wrapper = document.getElementById('scale-wrapper');
+    var iframe = document.getElementById('video-iframe');
+    function fit() {
+      var w = wrapper.clientWidth || window.innerWidth;
+      var scale = w / LAYOUT_W;
+      iframe.style.transform = 'scale(' + scale + ')';
+      wrapper.style.height = (LAYOUT_H * scale) + 'px';
+    }
+    window.addEventListener('load', fit);
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
+    fit();
+  })();
+
+  // Popup guard: any window.open call returns null (no new tab/window).
+  window.open = function () { return null; };
+
+  // Navigation guard: if the iframe is ever navigated away from the
+  // original embed URL, reload the original URL.
+  (function () {
+    var iframe = document.getElementById('video-iframe');
+    var originalSrc = iframe.getAttribute('src');
+    iframe.addEventListener('load', function () {
+      if (iframe.getAttribute('src') !== originalSrc) {
+        iframe.setAttribute('src', originalSrc);
+      }
+    });
+  })();
+</script>
+</body>
+</html>
