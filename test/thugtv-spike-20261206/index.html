@@ -23,6 +23,7 @@ video{width:100%;max-width:720px;background:#000;border-radius:8px}
 <div id="titles"></div>
 <video id="v" controls playsinline></video>
 <div id="tracks" class="warn"></div>
+<div id="audioBtns"></div>
 <h2>Server list</h2>
 <div id="servers">No title loaded yet.</div>
 <h2>Log</h2>
@@ -93,6 +94,29 @@ function playLane(name){
   if(!src || !src.url){ log("Lane " + name + ": no URL in API answer (empty) — cannot play."); return; }
   log("Playing " + name + ": host=" + hostOf(src.url) + " quality=" + (src.quality||"—") + " via proxy playlist rewrite (segments direct from host).");
   samples = [];
+  document.getElementById("audioBtns").innerHTML = "";
+  // In-band audio-track probe (Citadel muxed TS carries 2 audio PIDs): dump the
+  // hls.js-discovered audioTracks in full, render one switch button per track,
+  // and re-dump 5s after play starts in case the event fired before attach.
+  function dumpAudioTracks(tag){
+    const list = (hls && hls.audioTracks ? hls.audioTracks : []).map(function(a){
+      return "id=" + a.id + " name=" + (a.name||"") + " lang=" + (a.lang||"") + " default=" + (!!a.default) + " groupId=" + (a.groupId||"");
+    }).join(" | ");
+    log(name + ": " + tag + " audioTracks[" + (hls && hls.audioTracks ? hls.audioTracks.length : 0) + "]: " + list);
+  }
+  function renderAudioButtons(){
+    const box = document.getElementById("audioBtns");
+    box.innerHTML = "";
+    (hls && hls.audioTracks ? hls.audioTracks : []).forEach(function(a){
+      const b = document.createElement("button");
+      b.textContent = "Audio: " + (a.name || a.lang || ("track " + a.id));
+      b.onclick = function(){
+        log(name + ": audioTrack switch requested -> id=" + a.id + " name=" + (a.name||"") + " lang=" + (a.lang||""));
+        hls.audioTrack = a.id;
+      };
+      box.appendChild(b);
+    });
+  }
   if(hls){ hls.destroy(); hls = null; }
   const playUrl = PROXY + "/proxy?url=" + encodeURIComponent(src.url);
   const onMeta = ()=>{ log(name + ": loadedmetadata duration=" + Math.round(video.duration) + "s size=" + video.videoWidth + "x" + video.videoHeight); };
@@ -112,7 +136,10 @@ function playLane(name){
       document.getElementById("tracks").textContent = "Audio: " + hls.audioTracks.map(a=>(a.name||a.lang)).join(" | ") + " || Subtitles: " + hls.subtitleTracks.map(a=>(a.name||a.lang)).join(" | ");
       video.play().catch(e=>log(name + ": play() rejected: " + e.message));
     });
-    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, ()=>{ log(name + ": audio tracks updated: " + hls.audioTracks.map(a=>(a.name||a.lang)).join(", ")); });
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, ()=>{ dumpAudioTracks("audio tracks updated"); renderAudioButtons(); });
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, ()=>{ log(name + ": audio track switched -> current audioTrack=" + hls.audioTrack); });
+    const pollHls = hls;
+    setTimeout(()=>{ if(hls === pollHls && pollHls){ dumpAudioTracks("5s poll"); renderAudioButtons(); } }, 5000);
     hls.on(Hls.Events.ERROR, (ev, data)=>{ if(data && data.fatal) log(name + ": hls.js FATAL " + data.type + "/" + data.details); });
   } else if(video.canPlayType("application/vnd.apple.mpegurl")){
     video.src = playUrl;
