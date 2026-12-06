@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nxsha Sandbox Spike (Landscape Box) — Swapped (2026), TMDB 1007757</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    color: #eee;
+    font: 14px/1.5 system-ui, sans-serif;
+  }
+  #note {
+    padding: 10px 12px;
+    color: #aaa;
+  }
+  #note b { color: #eee; }
+  /* Landscape box: the decisive geometry. A 16/9 box with a 320px floor
+     keeps the embed's layout viewport landscape-shaped, so the Nxsha
+     player's portrait-hiding rule never triggers and the control bar
+     shows while the phone stays in portrait. No rotation, no fixed
+     wrapper — a normal scrolling page. */
+  .resize-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 320px;
+    overflow: hidden;
+    resize: vertical;
+    background: #000;
+  }
+  #video-iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<div id="note"><b>Test-only spike — landscape-box variant.</b> Same Nxsha embed in a 16/9 box (min-height 320px), no rotation. Observe: playback, picture, bottom control bar, pop-up ads.</div>
+<div class="resize-wrapper">
+  <iframe id="video-iframe"
+    src="https://nxsha.space/embed/movie/1007757?color=netflix"
+    sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+    referrerpolicy="no-referrer-when-downgrade"
+    allowfullscreen></iframe>
+</div>
+<script>
+  // Popup guard: any window.open call returns null (no new tab/window).
+  window.open = function () { return null; };
+
+  // Navigation guard: if the iframe is ever navigated away from the
+  // original embed URL, reload the original URL.
+  (function () {
+    var iframe = document.getElementById('video-iframe');
+    var originalSrc = iframe.getAttribute('src');
+    iframe.addEventListener('load', function () {
+      if (iframe.getAttribute('src') !== originalSrc) {
+        iframe.setAttribute('src', originalSrc);
+      }
+    });
+  })();
+</script>
+</body>
+</html>
