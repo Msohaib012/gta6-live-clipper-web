@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.117</title>
+<title>Nova Player — v6.118</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,16 +158,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
-/* v6.117 (TEST player only): Velvet (ThugTV) lane — the ThugTV
-   API advertises Velvet on a BROKEN relay host (503 "Storage box
-   upstream authentication not configured"); ThugTV's own site
-   rewrites Velvet URLs to a WORKING relay host (same path, the
-   signature is path-bound — host swap verified 200 + ACAO * direct
-   2026-12-06). That working relay is THUGTV'S OWN deployment, not
-   ours: TEST ONLY, it may break or rotate at any time, and the host
-   swap is kept visible in VELVET_WORKING_HOST below. Manifest
-   carries #EXT-X-MEDIA audio renditions (English default). No
-   proxy leg is needed: the relay sends ACAO *. v6.116 comment
+/* v6.118 (TEST player only): the ThugTV Velvet lane REMOVED —
+   it failed in both the cloud-browser check and his phone check
+   ("no stream found", failover to Prime). The host-swapped relay
+   URL did not resolve to a playable stream from the player. The
+   v6.117 wiring is preserved in the backup. v6.116 comment
    below is history. */
 /* v6.116 (TEST player only): ThugTV fragment-retry relaxation —
    probeThugtv() tags its streams slowFrag:true; playPickedStream()
@@ -1092,7 +1087,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.117"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.118"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1330,7 +1325,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; Velvet (ThugTV) lane added v6.117, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1338,7 +1333,6 @@ var SERVERS = [
   { id: "castle",   name: "Prime",    lane: "native", rw: "castletv", ds: "Native stream" },
   { id: "rivestream", name: "Rivestream", lane: "native", rw: "rivestream", ds: "Native stream" },
   { id: "thugtv", name: "ThugTV", lane: "native", rw: "thugtvapi", ds: "Native stream" },
-  { id: "thugtv-velvet", name: "Velvet (ThugTV)", lane: "native", rw: "thugtvvelvet", ds: "Native stream" },
   { id: "hindi",    name: "Vega", lane: "embed", ds: "Embed player" },
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
@@ -1808,63 +1802,12 @@ function probeThugtv(){
     });
   }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
 }
-/* v6.117 (TEST player only): Velvet via ThugTV's WORKING relay.
-   The API answer names the Velvet source with a URL on the BROKEN
-   relay host (503, storage-box auth missing). ThugTV's own site
-   rewrites that host to its WORKING relay deployment; the signature
-   is path-bound, so swapping ONLY the host keeps the URL valid
-   (verified 200 + ACAO * direct, 2026-12-06 — no proxy leg
-   needed, the manifest and its relative rendition URIs load direct
-   from the relay). VELVET_WORKING_HOST is ThugTV's deployment, NOT
-   ours: TEST ONLY, visible here on purpose, may break/rotate. The
-   manifest declares #EXT-X-MEDIA audio renditions (English
-   default), so unlike Citadel this lane CAN offer real audio
-   switching. Same /api leg as probeThugtv; empty/absent Velvet is
-   a resolved dead answer; an unanswered fetch is unreachable. */
-var VELVET_BROKEN_HOST = "thuktv-stream-proxy.thugworker.workers.dev";
-var VELVET_WORKING_HOST = "thuktv-stream-proxy.rahul-work-joshi.workers.dev"; /* ThugTV's working relay — TEST ONLY, not ours */
-function swapVelvetHost(u){
-  var i = u.indexOf("://");
-  if (i < 0) return u;
-  var rest = u.slice(i + 3);
-  var j = rest.indexOf("/");
-  var host = j < 0 ? rest : rest.slice(0, j);
-  if (host !== VELVET_BROKEN_HOST) return u;
-  return u.slice(0, i + 3) + VELVET_WORKING_HOST + (j < 0 ? "" : rest.slice(j));
-}
-function probeThugtvVelvet(){
-  var q = THUGTV_PROXY + "/api?kind=" + (MEDIA_TYPE === "tv" ? "tv" : "movie") + "&id=" + MEDIA_TMDB + "&s=" + MEDIA_SEASON + "&e=" + MEDIA_EPISODE;
-  return fetchJsonAbort(q, 8000, null).then(function(res){
-    if (!res.answered || !res.data) return { ok: false, streams: [], unreachable: true };
-    var sources = res.data.sources || [];
-    var vel = null, i;
-    for (i = 0; i < sources.length; i++) { if (sources[i] && sources[i].name === "Velvet") { vel = sources[i]; break; } }
-    if (!vel) {
-      for (i = 0; i < sources.length; i++) { if (sources[i] && sources[i].id === "server-direct-moviebox") { vel = sources[i]; break; } }
-    }
-    if (!vel) return { ok: false, streams: [], unreachable: false };
-    var subs = (vel.subtitles || []).map(function(c){ return { url: c.url || c.file || "", lang: c.lang || "", label: c.label || c.name || "" }; }).filter(function(x){ return !!x.url; });
-    var u = vel.url || "";
-    if (!u) {
-      var vars = vel.qualityVariants || [];
-      if (vars.length) u = vars[0].url || vars[0].file || vars[0].src || "";
-    }
-    if (!u) return { ok: false, streams: [], unreachable: false };
-    var list = [{ url: swapVelvetHost(u), name: "", quality: vel.quality || "", format: "hls", subtitles: subs }];
-    return verifyStreamList(list, 3000).then(function(v){
-      if (v.verified) return { ok: true, streams: list, raw: res.data };
-      if (v.anyUnanswered) return { ok: false, streams: [], unreachable: true };
-      return { ok: false, streams: [], unreachable: false };
-    });
-  }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
-}
 function fetchJSONProxy(url, ms){ return fetchJSON(WORKER + encodeURIComponent(url), ms); }
 function probeRW(srv){
   var provider = srv.rw;
   if (provider === "thugtv") return probeArenaHls();
   if (provider === "rivestream") return probeRivestream();
   if (provider === "thugtvapi") return probeThugtv();
-  if (provider === "thugtvvelvet") return probeThugtvVelvet();
   var url;
   if (provider === "moviebox") url = streamsUrl(VELVET_API, provider);
   else url = streamsUrl(CASTLE_API, provider);
