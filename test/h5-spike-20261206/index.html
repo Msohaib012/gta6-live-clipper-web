@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STAGING ONLY — MovieBox H5 check (NOT live)</title>
+<style>
+body{margin:0;background:#0b0f0d;color:#e8f0e9;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;padding:20px}
+h1{font-size:20px;margin:0 0 6px}
+p{font-size:14px;line-height:1.5;color:#b8c9bb}
+button{display:block;width:100%;padding:16px;font-size:17px;font-weight:700;border:0;border-radius:12px;background:#22c55e;color:#06210f;cursor:pointer;margin:14px 0}
+button:disabled{opacity:.5;cursor:default}
+video{width:100%;background:#000;border-radius:12px;max-height:60vh}
+pre{background:#122019;border:1px solid #1e3a2a;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;min-height:120px}
+.warn{color:#fca5a5}
+</style>
+</head>
+<body>
+<h1>STAGING ONLY — MovieBox H5 check (NOT live)</h1>
+<p>This page checks the MovieBox H5 lane from <b>this device's own connection</b> — no proxy, no server in between. It runs: token harvest → search “Dangal” → play the Dangal[Hindi] entry → direct MP4 playback. The log never shows tokens or full stream URLs (hosts + qualities only).<br>
+<span class="warn">Known limits: a browser cannot set User-Agent / Origin / sec-fetch headers the way the server-side client does, and the token header is readable only if the server exposes it. A failed fetch is logged as a likely CORS block, never as a 403.</span></p>
+<button id="go">Check from this connection</button>
+<video id="vid" controls playsinline preload="metadata"></video>
+<pre id="log">Log ready. Tap the button above.</pre>
+<script>
+var API = "https://h5-api.aoneroom.com/wefeed-h5api-bff";
+var HOST = "moviebox.ph";
+var logEl = document.getElementById("log");
+var vid = document.getElementById("vid");
+var started = false;
+function log(msg){
+  var t = new Date().toLocaleTimeString();
+  if (!started) { logEl.textContent = ""; started = true; }
+  logEl.textContent += "[" + t + "] " + msg + "\n";
+}
+function hostOf(u){ try { return new URL(u).hostname; } catch(e){ return "(unparseable)"; } }
+function failNote(step, err){
+  log(step + ": fetch failed (" + (err && err.name ? err.name : "error") + (err && err.message ? ": " + err.message : "") + ") — likely CORS block, status unknown. No 403 claimed.");
+}
+document.getElementById("go").addEventListener("click", async function(){
+  var btn = this; btn.disabled = true;
+  var token = "";
+  try {
+    /* ---- Step 1: guest token harvest ---- */
+    log("Step 1: GET /home?host=" + HOST + " (minimal headers, referrer moviebox.ph) ...");
+    var r1;
+    try {
+      r1 = await fetch(API + "/home?host=" + HOST, { mode: "cors", credentials: "include", referrer: "https://moviebox.ph/" });
+    } catch (e) { failNote("Step 1", e); btn.disabled = false; return; }
+    log("Step 1: HTTP " + r1.status);
+    var xu = r1.headers.get("x-user");
+    if (xu) {
+      try {
+        var xj = JSON.parse(xu);
+        token = xj.token || "";
+        log("Step 1: x-user header readable. Token received: " + (token ? "yes (length " + token.length + ")" : "no"));
+      } catch (e) { log("Step 1: x-user header present but not JSON. Token received: no"); }
+    } else {
+      log("Step 1: x-user header NOT readable from this browser (server may not expose it, or a cookie was set instead). Token received: no (header path).");
+    }
+    try { await r1.json(); } catch (e) {}
+
+    /* ---- Step 2: search ---- */
+    log("Step 2: POST /subject/search keyword=Dangal ...");
+    var headers2 = { "Content-Type": "application/json", "X-Client-Info": '{"timezone":"Asia/Dhaka"}', "X-Request-Lang": "en" };
+    if (token) headers2["Authorization"] = "Bearer " + token;
+    var r2;
+    try {
+      r2 = await fetch(API + "/subject/search?host=" + HOST, { method: "POST", mode: "cors", credentials: "include", referrer: "https://moviebox.ph/", headers: headers2, body: JSON.stringify({ keyword: "Dangal", page: 1, perPage: 20 }) });
+    } catch (e) { failNote("Step 2", e); btn.disabled = false; return; }
+    log("Step 2: HTTP " + r2.status);
+    if (r2.status !== 200) { log("Step 2: search did not answer 200. Stopping."); btn.disabled = false; return; }
+    var j2 = await r2.json();
+    var data2 = (j2 && j2.data) || {};
+    var items = data2.items || data2.list || [];
+    log("Step 2: total=" + (data2.total !== undefined ? data2.total : "(not reported)") + ", entries returned=" + items.length);
+    items.slice(0, 5).forEach(function(it, i){ log("Step 2: entry " + (i + 1) + ": " + it.title); });
+    var hindi = null;
+    for (var i = 0; i < items.length; i++) { if ((items[i].title || "").indexOf("[Hindi]") !== -1) { hindi = items[i]; break; } }
+    if (!hindi) { log("Step 2: NO Dangal[Hindi] entry found in results. Stopping."); btn.disabled = false; return; }
+    log("Step 2: Dangal[Hindi] entry found: subjectId=" + hindi.subjectId + ", detailPath=" + hindi.detailPath);
+
+    /* ---- Step 3: player domain + play ---- */
+    var domain = "https://netfilm.world";
+    try {
+      var headers3 = {};
+      if (token) headers3["Authorization"] = "Bearer " + token;
+      var rd = await fetch(API + "/media-player/get-domain?host=" + HOST, { mode: "cors", credentials: "include", referrer: "https://moviebox.ph/", headers: headers3 });
+      if (rd.status === 200) { var jd = await rd.json(); if (jd && jd.data) domain = String(jd.data).replace(/\/$/, ""); }
+      log("Step 3: player domain=" + domain);
+    } catch (e) { log("Step 3: get-domain fetch failed, using fallback domain=" + domain); }
+    var playReferer = domain + "/spa/videoPlayPage/movies/" + hindi.detailPath + "?id=" + hindi.subjectId + "&type=/movie/detail&detailSe=0&detailEp=0&lang=en";
+    log("Step 3: GET /subject/play subjectId=" + hindi.subjectId + " se=0 ep=0 ...");
+    var headers4 = { "X-Client-Info": '{"timezone":"Asia/Dhaka"}', "X-Request-Lang": "en" };
+    if (token) headers4["Authorization"] = "Bearer " + token;
+    var r3;
+    try {
+      r3 = await fetch(API + "/subject/play?subjectId=" + hindi.subjectId + "&se=0&ep=0&detailPath=" + encodeURIComponent(hindi.detailPath) + "&host=" + HOST, { mode: "cors", credentials: "include", referrer: playReferer, headers: headers4 });
+    } catch (e) { failNote("Step 3", e); btn.disabled = false; return; }
+    log("Step 3: HTTP " + r3.status);
+    if (r3.status !== 200) { log("Step 3: play did not answer 200. Stopping."); btn.disabled = false; return; }
+    var j3 = await r3.json();
+    var data3 = (j3 && j3.data) || {};
+    var streams = data3.streams || [];
+    log("Step 3: hasResource=" + data3.hasResource + ", streams=" + streams.length + ", hls=" + ((data3.hls || []).length) + ", dash=" + ((data3.dash || []).length));
+    streams.forEach(function(s, i){ log("Step 3: stream " + (i + 1) + ": " + s.resolutions + " " + (s.format || "") + " host=" + hostOf(s.url) + " duration=" + (s.duration || data3.duration || "(?)")); });
+    if (!streams.length) { log("Step 3: no streams returned. Stopping."); btn.disabled = false; return; }
+
+    /* ---- Step 4: direct playback, lowest resolution first ---- */
+    var sorted = streams.slice().sort(function(a, b){ return parseInt(a.resolutions, 10) - parseInt(b.resolutions, 10); });
+    var pick = sorted[0];
+    log("Step 4: playing lowest stream directly (no proxy): " + pick.resolutions + " host=" + hostOf(pick.url) + " ...");
+    vid.addEventListener("loadedmetadata", function(){ log("VIDEO: loadedmetadata, duration=" + vid.duration + "s, size=" + vid.videoWidth + "x" + vid.videoHeight); });
+    vid.addEventListener("playing", function(){ log("VIDEO: playing, currentTime=" + vid.currentTime.toFixed(2)); });
+    vid.addEventListener("error", function(){ var e = vid.error; log("VIDEO: error" + (e ? " code=" + e.code + " message=" + (e.message || "") : "")); });
+    var samples = 0;
+    vid.addEventListener("timeupdate", function(){
+      if (samples < 3 && vid.currentTime >= [1, 3, 5][samples]) { log("VIDEO: timeupdate currentTime=" + vid.currentTime.toFixed(2)); samples++; }
+    });
+    vid.src = pick.url;
+    vid.load();
+    try { await vid.play(); log("Step 4: play() accepted, waiting for playback events ..."); }
+    catch (e) { log("Step 4: play() rejected: " + (e && e.message ? e.message : e) + " (tap the video to try manually)"); }
+  } catch (e) {
+    log("Unexpected error: " + (e && e.message ? e.message : e));
+  }
+  btn.disabled = false;
+});
+</script>
+</body>
+</html>
