@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STAGING ONLY — NetMirror proxy spike (NOT live)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:20px;margin:0 0 4px}
+  p.note{color:#aaa;font-size:14px;margin:0 0 16px;max-width:960px}
+  h2{font-size:17px;margin:26px 0 8px}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;margin:0 8px 8px 0;cursor:pointer}
+  button.active{background:#059669}
+  video{width:100%;max-width:960px;background:#000;border-radius:8px;display:block}
+  .log{font-family:ui-monospace,monospace;font-size:13px;color:#fcd34d;white-space:pre-wrap;word-break:break-all;margin:8px 0;max-width:960px}
+  .ok{color:#6ee7b7}.bad{color:#fca5a5}.muted{color:#9ca3af}
+  a{color:#7cb3ff}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+</head>
+<body>
+<h1>STAGING ONLY — NetMirror proxy spike (NOT live)</h1>
+<p class="note">Sirf test ke liye. Live player / server menu me kuch add nahi hua. Master/playlist scratch Worker proxy se aati hai (account 6, netmirror-proxy-spike), jo Referer: net52.cc lagata hai aur CORS * deta hai. KNOWN LIMIT (VM se prove hua): Worker ke egress se net52.cc Cloudflare challenge (403) deta hai, jabke freecdn hosts proxy se 200 dete hain — is liye proxy wala play master step par ruk sakta hai. "Direct check" wala button browser se seedha fetch karke referrer override try karta hai aur natija log karta hai. Audio labels UNVERIFIED hain jab tak spoken check na ho — Animal ke Hindi track ke aik segment ki transcription Hindi nikli thi (VM probe), baaki titles par spoken check nahi hua. Full stream URLs kahin dikhaye nahi jate, sirf host + status.</p>
+
+<div id="proxyNote" class="log"></div>
+
+<h2>1) Movie — Spider-Man: Brand New Day (NetMirror id 82647423)</h2>
+<button onclick="checkTitle('82647423', this)">Direct check (playlist + master, referrer override)</button>
+<button onclick="playTitle('82647423', this)">Play via proxy</button>
+<video id="v82647423" controls playsinline></video>
+<div id="log82647423" class="log"></div>
+<div id="aud82647423" class="log"></div>
+
+<h2>2) Movie — Animal (NetMirror id 81436990)</h2>
+<button onclick="checkTitle('81436990', this)">Direct check (playlist + master, referrer override)</button>
+<button onclick="playTitle('81436990', this)">Play via proxy</button>
+<video id="v81436990" controls playsinline></video>
+<div id="log81436990" class="log"></div>
+<div id="aud81436990" class="log"></div>
+
+<script>
+var PROXY = 'https://netmirror-proxy-spike.siprasohaib10.workers.dev/proxy?url=';
+var ORIGIN = 'https://net52.cc';
+var hlsInstances = {};
+
+function hostOf(u){ try{ return new URL(u).hostname; }catch(e){ return '?'; } }
+function log(id, msg){ var el=document.getElementById(id); el.textContent += msg + '\n'; }
+function clearLog(id){ document.getElementById(id).textContent=''; }
+function proxied(u){ return PROXY + encodeURIComponent(u); }
+
+async function checkTitle(id, btn){
+  var logId='log'+id; clearLog(logId);
+  var plUrl = ORIGIN + '/mobile/playlist.php?id=' + id;
+  log(logId, 'Direct fetch playlist.php (referrer override to net52.cc)…');
+  try{
+    var r = await fetch(plUrl, {referrer: ORIGIN + '/', headers:{'Accept':'application/json'}});
+    var t = await r.text();
+    log(logId, 'playlist HTTP '+r.status+', bytes='+t.length+', ACAO='+(r.headers.get('Access-Control-Allow-Origin')||'(none)'));
+    var arr = null; try{ arr = JSON.parse(t); }catch(e){}
+    if(!arr || !arr[0] || !arr[0].sources){ log(logId, 'playlist parse FAILED — first 200 chars: '+t.slice(0,200)); return; }
+    log(logId, 'sources='+arr[0].sources.length+' (labels: '+arr[0].sources.map(function(s){return s.label;}).join(', ')+')');
+    var file = arr[0].sources[0].file;
+    var masterUrl = file.indexOf('http')===0 ? file : ORIGIN + file;
+    log(logId, 'Direct fetch master (host='+hostOf(masterUrl)+')…');
+    var r2 = await fetch(masterUrl, {referrer: ORIGIN + '/', headers:{'Accept':'*/*'}});
+    var t2 = await r2.text();
+    log(logId, 'master HTTP '+r2.status+', bytes='+t2.length+', m3u8='+(t2.indexOf('#EXTM3U')!==-1)+', ACAO='+(r2.headers.get('Access-Control-Allow-Origin')||'(none)'));
+    var media = t2.split('\n').filter(function(l){ return l.indexOf('#EXT-X-MEDIA')===0; });
+    log(logId, 'AUDIO renditions in master: '+media.length);
+    media.forEach(function(l){
+      var lang=(l.match(/LANGUAGE="([^"]+)"/)||[])[1]||'?';
+      var name=(l.match(/NAME="([^"]+)"/)||[])[1]||'?';
+      log(logId, '  AUDIO lang='+lang+' name="'+name+'" host='+hostOf((l.match(/URI="([^"]+)"/)||[])[1]||''));
+    });
+  }catch(e){
+    log(logId, 'Direct fetch ERROR (likely CORS/Referer block): '+e.message);
+  }
+}
+
+async function playTitle(id, btn){
+  var logId='log'+id, vidId='v'+id, audId='aud'+id;
+  clearLog(logId); clearLog(audId);
+  var video = document.getElementById(vidId);
+  var plUrl = ORIGIN + '/mobile/playlist.php?id=' + id;
+  log(logId, 'Fetching playlist.php via proxy…');
+  var res;
+  try{
+    var r = await fetch(proxied(plUrl), {headers:{'Accept':'application/json'}});
+    var t = await r.text();
+    log(logId, 'playlist via proxy HTTP '+r.status+', bytes='+t.length);
+    var arr = JSON.parse(t);
+    res = arr[0];
+  }catch(e){ log(logId, 'playlist via proxy ERROR: '+e.message); return; }
+  if(!res || !res.sources || !res.sources.length){ log(logId, 'No sources in playlist.'); return; }
+  var file = res.sources[0].file;
+  var masterUrl = file.indexOf('http')===0 ? file : ORIGIN + file;
+  var masterViaProxy = proxied(masterUrl);
+  log(logId, 'Loading master via proxy (host='+hostOf(masterUrl)+') into hls.js…');
+  if(hlsInstances[id]){ try{ hlsInstances[id].destroy(); }catch(e){} }
+  if(window.Hls && Hls.isSupported()){
+    var hls = new Hls({enableWorker:true});
+    hlsInstances[id]=hls;
+    hls.on(Hls.Events.MANIFEST_PARSED, function(){ log(logId, 'hls.js MANIFEST_PARSED, duration='+video.duration); video.play().catch(function(e){ log(logId, 'play() rejected: '+e.message); }); });
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, function(ev, data){
+      var list = data.audioTracks || [];
+      log(audId, 'hls.js audioTracks: '+list.length);
+      list.forEach(function(tr, i){
+        log(audId, '  ['+i+'] name="'+(tr.name||'')+'" lang="'+(tr.lang||'')+'" group="'+(tr.groupId||'')+'"');
+      });
+      var btns = document.getElementById(audId);
+      list.forEach(function(tr, i){
+        var b = document.createElement('button');
+        b.textContent = 'Audio: ' + (tr.name || tr.lang || ('track '+(i+1)));
+        b.onclick = function(){ hls.audioTrack = i; log(logId, 'Switched audioTrack -> '+i+' ("'+(tr.name||tr.lang)+'")'); };
+        btns.appendChild(b);
+      });
+      // Auto-select Hindi if present
+      for(var i=0;i<list.length;i++){
+        if(((list[i].lang||'').toLowerCase().indexOf('hi')===0) || ((list[i].name||'').toLowerCase().indexOf('hindi')!==-1)){
+          hls.audioTrack = i; log(logId, 'Auto-selected Hindi audioTrack '+i); break;
+        }
+      }
+    });
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, function(ev, data){ log(logId, 'AUDIO_TRACK_SWITCHED -> '+data.id); });
+    hls.on(Hls.Events.ERROR, function(ev, data){ log(logId, 'hls.js ERROR type='+data.type+' details='+data.details+' fatal='+data.fatal+' responseCode='+(data.response?data.response.code:'?')); });
+    hls.loadSource(masterViaProxy);
+    hls.attachMedia(video);
+  } else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    video.src = masterViaProxy;
+    video.addEventListener('loadedmetadata', function(){ log(logId, 'native HLS loadedmetadata, duration='+video.duration); }, {once:true});
+    video.play().catch(function(e){ log(logId, 'play() rejected: '+e.message); });
+  } else {
+    log(logId, 'RESULT: HLS not supported in this browser.');
+  }
+  var tick = setInterval(function(){
+    if(video.paused && video.currentTime===0) return;
+    log(logId, 'time='+video.currentTime.toFixed(1)+'s paused='+video.paused+' readyState='+video.readyState+' video='+video.videoWidth+'x'+video.videoHeight);
+    if(video.currentTime>30) clearInterval(tick);
+  }, 5000);
+}
+
+document.getElementById('proxyNote').textContent = 'Proxy: netmirror-proxy-spike.siprasohaib10.workers.dev (scratch, account 6). Playlist/master: net52.cc (Referer-gated + CF-challenged from Worker egress — see note above). Audio/video segments: freecdn hosts (proxy-verified 200 from VM).';
+</script>
+</body>
+</html>
