@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.111</title>
+<title>Nova Player — v6.112</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,31 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.112 (TEST player only): fast + authentic checks for EVERY native
+   lane (his correction — not Rivestream-only: Arenaflix, Bolt, Prime,
+   Velvet and Rivestream). The old probe only read the API's stream
+   LIST and never loaded a stream, so it lied both ways: it crossed a
+   working lane after a slow/timeout list fetch, then the same lane
+   played on a retry seconds later; and it ok-marked streams that
+   would not load. Fix: a probe is ok:true ONLY after a real stream
+   load is verified — the first 1-2 .m3u8 URLs (Hindi-named first)
+   are fetched with a 3s AbortController timeout and must answer
+   #EXTM3U; non-.m3u8 URLs must answer 200/206 with a non-empty
+   first chunk (Range request, cancelled after the first chunk). A
+   manifest timeout is "unanswered" (never crossed, v6.80); manifests
+   that answer but are not playlists are verified dead. Legs are
+   parallel: Castle/Velvet race direct vs Worker proxy (4s), Rivestream
+   races its 4 backends (4s), Arenaflix races its 2 URL legs (4s) —
+   worst case ~7s (one API deadline + one manifest deadline). ONE
+   DECISION in the chain: the empty/unreachable re-probe loops are
+   removed for all lanes; resolved dead crosses and fails over at
+   once, unreachable fails over at once without crossing. A manual
+   tap always runs a fresh verified probe and never serves a cached
+   answer; a stale probe can neither lift a cross earned by a
+   playback failure nor re-cross a playing lane (CROSS_GEN guard in
+   probeLane). Launcher certainty, 14s cap, Vega fallback, captions,
+   audio, server order, embed lanes and the ARENAFLIX watermark are
+   untouched. v6.111 comment below is history. */
 /* v6.111 (TEST player only): v6.110's resume + toast did not survive a
    multi-hop failover (browser evidence cb=20261206f: 550 played at 0:38
    and 1396 S1E1 at 0:37, yet Prime resumed at ~0:21/~0:18 and no
@@ -1007,7 +1032,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.111"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.112"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1245,7 +1270,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1323,32 +1348,51 @@ var ARENA_OWN = "https://thugtv-proxy.virtualsipra01.workers.dev/r/";
    chain retries the same lane (v6.81) and never crosses it (v6.80). An
    HTTP answer (404 = file absent, or text with no URL) is still a
    resolved empty: the title genuinely is not in Watchout. */
-function arenaHlsText(urls, idx, state){
-  state = state || { failed: false };
-  if (idx >= urls.length) return Promise.resolve(state.failed ? { unreachable: true } : null);
-  var ctl = null;
-  try { ctl = new AbortController(); } catch(e){}
-  var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch(e){} }, 5000);
-  return fetch(urls[idx], ctl ? { signal: ctl.signal } : undefined).then(function(r){
-    clearTimeout(to);
-    if (!r.ok) throw new Error("http " + r.status);
-    return r.text();
-  }).then(function(t){
-    t = (t || "").trim();
-    if (MEDIA_TYPE === "tv") {
-      try { var j = JSON.parse(t); t = j[MEDIA_EPISODE] || j["E" + MEDIA_EPISODE] || ""; } catch(e){ t = ""; }
-    }
-    if (!t || t.indexOf("http") !== 0) throw new Error("no url");
-    return t;
-  }).catch(function(err){
-    /* AbortError / TypeError = the request never completed (timeout or
-       network). An "http NNN" or "no url" error = the server answered
-       and there is genuinely no stream at this URL. */
-    var msg = String((err && err.message) || err || "");
-    if (err && err.name === "AbortError") state.failed = true;
-    else if (err instanceof TypeError) state.failed = true;
-    else if (msg.indexOf("Failed to fetch") === 0) state.failed = true;
-    return arenaHlsText(urls, idx + 1, state);
+/* v6.112: arenaHlsText now fetches its URL legs IN PARALLEL (Watchout
+   raw + the /r/ route) with a 4s AbortController deadline each — the
+   old sequential version could spin 5s per leg (10s) before the
+   lane settled. Semantics preserved: the first valid URL wins; if
+   no leg yields a URL, a leg that never answered (timeout/network)
+   makes the lane unreachable, while legs that all answered with no
+   URL make it a resolved empty (null). */
+function arenaHlsText(urls){
+  return new Promise(function(resolve){
+    var done = false, settled = 0, anyUnanswered = false;
+    function finish(v){ if (done) return; done = true; resolve(v); }
+    if (!urls || !urls.length) { finish(null); return; }
+    urls.forEach(function(u){
+      var ctl = null;
+      try { ctl = new AbortController(); } catch (e) {}
+      var settledOne = false;
+      var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch (e) {} onFail(true); }, 4000);
+      function onFail(unanswered){
+        if (settledOne) return; settledOne = true; clearTimeout(to);
+        if (unanswered) anyUnanswered = true;
+        settled++;
+        if (settled >= urls.length) finish(anyUnanswered ? { unreachable: true } : null);
+      }
+      var opts = ctl ? { signal: ctl.signal } : undefined;
+      fetch(u, opts).then(function(r){
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.text();
+      }).then(function(t){
+        if (settledOne) return;
+        t = (t || "").trim();
+        if (MEDIA_TYPE === "tv") {
+          try { var j = JSON.parse(t); t = j[MEDIA_EPISODE] || j["E" + MEDIA_EPISODE] || ""; } catch (e) { t = ""; }
+        }
+        if (!t || t.indexOf("http") !== 0) throw new Error("no url");
+        settledOne = true; clearTimeout(to);
+        finish(t);
+      }).catch(function(err){
+        /* AbortError / TypeError = the request never completed (timeout or
+           network). An "http NNN" or "no url" error = the server answered
+           and there is genuinely no stream at this URL. */
+        var msg = String((err && err.message) || err || "");
+        var unanswered = (err && err.name === "AbortError") || (err instanceof TypeError) || msg.indexOf("Failed to fetch") === 0;
+        onFail(unanswered);
+      });
+    });
   });
 }
 function arenaUrls(base){
@@ -1356,11 +1400,18 @@ function arenaUrls(base){
   return [base + "movie/" + MEDIA_TMDB];
 }
 function probeArenaHls(){
-  return arenaHlsText(arenaUrls(WATCHOUT_BASE).concat(arenaUrls(ARENA_OWN)), 0).then(function(res){
+  return arenaHlsText(arenaUrls(WATCHOUT_BASE).concat(arenaUrls(ARENA_OWN))).then(function(res){
     if (!res) return { ok: false, streams: [], unreachable: false };
     if (res.unreachable) return { ok: false, streams: [], unreachable: true };
-    return { ok: true, streams: [{ url: ARENA_PROXY + encodeURIComponent(res), name: "Arenaflix", quality: "", forceHls: true }] };
-  }).catch(function(){ return { ok: false, streams: [] }; });
+    var list = [{ url: ARENA_PROXY + encodeURIComponent(res), name: "Arenaflix", quality: "", forceHls: true }];
+    /* v6.112: verify the real proxied stream load before calling the
+       lane ok — the list answer alone is not proof it plays. */
+    return verifyStreamList(list, 3000).then(function(v){
+      if (v.verified) return { ok: true, streams: list };
+      if (v.anyUnanswered) return { ok: false, streams: [], unreachable: true };
+      return { ok: false, streams: [], unreachable: false };
+    });
+  }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
 }
 /* v6.80: preview-ness is a URL STRUCTURE signal, never a substring.
    The old /preview/i test killed playable streams whose CDN filename
@@ -1389,69 +1440,258 @@ function fetchJSON(url, ms){
     .catch(function(){ if (!done) { done = true; clearTimeout(to); res(null); } });
   });
 }
+/* v6.112 (TEST player only): authentic, fast probes for ALL native lanes.
+   The old probe only read the API's stream LIST and never loaded a
+   stream, so it lied both ways: it dead-blocked a working lane and
+   ok-marked a stream that would not load. A probe is now ok:true
+   ONLY after a real stream load is verified below. verifyOneStream
+   fetches a stream URL with a short AbortController timeout:
+   .m3u8 (or forceHls) URLs must answer with a body starting
+   #EXTM3U; other URLs must answer 200/206 with a non-empty first
+   chunk (Range request, cancelled after the first chunk, so no full
+   file is downloaded). A timeout / network failure is "unanswered",
+   never "dead": a timeout is not an answer (v6.80). A fetch that
+   answers with an HTTP error, or a playlist that is not #EXTM3U, is
+   "dead". A non-http URL, or a 200/206 response whose body cannot
+   be read, falls back to the list answer for that stream only.
+   verifyStreamList checks up to 2 candidates in parallel (the
+   Hindi-named stream first, as playNative picks it, then the first
+   stream) so verification costs one manifest deadline, ~3s. */
+function _isAbortErr(err){ return !!err && (err.name === "AbortError" || String((err && err.message) || "").indexOf("abort") >= 0); }
+function verifyOneStream(st, ms){
+  var url = st && st.url;
+  if (!url) return Promise.resolve("dead");
+  if (!/^https?:\/\//i.test(String(url))) return Promise.resolve("ok");
+  var limit = ms || 3000;
+  var ctl = null;
+  try { ctl = new AbortController(); } catch (e) { ctl = null; }
+  var isM3u8 = /\.m3u8/i.test(url) || !!st.forceHls;
+  return new Promise(function(resolve){
+    var done = false;
+    function settle(v){ if (done) return; done = true; clearTimeout(to); resolve(v); }
+    var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch (e) {} settle("unanswered"); }, limit);
+    var opts = {};
+    if (ctl) opts.signal = ctl.signal;
+    if (!isM3u8) opts.headers = { "Range": "bytes=0-2047" };
+    fetch(url, opts).then(function(r){
+      if (done) return;
+      if (!r.ok) { settle("dead"); return; }
+      if (isM3u8) {
+        r.text().then(function(t){
+          if (done) return;
+          t = String(t || "").replace(/^\uFEFF/, "").trim();
+          settle(t.indexOf("#EXTM3U") === 0 ? "ok" : "dead");
+        }).catch(function(err){ settle(_isAbortErr(err) ? "unanswered" : "dead"); });
+        return;
+      }
+      if (r.body && typeof r.body.getReader === "function") {
+        var reader = r.body.getReader();
+        reader.read().then(function(res){
+          try { reader.cancel(); } catch (e) {}
+          if (done) return;
+          settle(res && res.value && res.value.length ? "ok" : "dead");
+        }).catch(function(err){ settle(_isAbortErr(err) ? "unanswered" : "ok"); });
+        return;
+      }
+      settle("ok");
+    }).catch(function(){ settle("unanswered"); });
+  });
+}
+function verifyStreamList(list, ms){
+  var cands = [];
+  function add(s){ if (s && cands.indexOf(s) < 0 && cands.length < 2) cands.push(s); }
+  var i, hi = -1;
+  for (i = 0; i < list.length; i++) { if (/hindi/i.test(String(list[i].name || ""))) { hi = i; break; } }
+  if (hi >= 0) add(list[hi]);
+  if (list.length) add(list[0]);
+  for (i = 0; i < list.length; i++) add(list[i]);
+  if (!cands.length) return Promise.resolve({ verified: false, anyUnanswered: false, anyDead: false });
+  return new Promise(function(resolve){
+    var done = false, settled = 0, outs = [];
+    function finish(){
+      if (done) return; done = true;
+      var v = false, u = false, d = false, k;
+      for (k = 0; k < outs.length; k++) { if (outs[k] === "ok") v = true; if (outs[k] === "unanswered") u = true; if (outs[k] === "dead") d = true; }
+      resolve({ verified: v, anyUnanswered: u, anyDead: d });
+    }
+    cands.forEach(function(s){
+      verifyOneStream(s, ms).then(function(r){
+        if (done) return;
+        outs.push(r); settled++;
+        if (r === "ok") finish();
+        else if (settled >= cands.length) finish();
+      });
+    });
+  });
+}
+/* v6.112: fetchJsonAbort — fetchJSON with a REAL AbortController and a
+   timeout that resolves even when no controller exists, so a hung leg
+   can never hold a race past its deadline. raceJsonAnswers races the
+   direct API URL against the Worker proxy in parallel: the first
+   answer WITH streams wins and aborts the other; an empty answer
+   waits for the other leg (it must not shadow a good answer); if
+   neither answers, the result is unanswered. */
+function fetchJsonAbort(url, ms, ctl){
+  var limit = ms || 4000;
+  return new Promise(function(resolve){
+    var done = false;
+    function settle(v){ if (done) return; done = true; clearTimeout(to); resolve(v); }
+    var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch (e) {} settle({ answered: false, data: null }); }, limit);
+    var opts = ctl ? { signal: ctl.signal } : undefined;
+    fetch(url, opts).then(function(r){
+      return r.json().then(function(d){ settle({ answered: d != null, data: d }); }).catch(function(){ settle({ answered: false, data: null }); });
+    }).catch(function(){ settle({ answered: false, data: null }); });
+  });
+}
+function raceJsonAnswers(url, proxyUrl, ms){
+  var ctls = [];
+  function mk(u){
+    var c = null; try { c = new AbortController(); } catch (e) {}
+    ctls.push(c);
+    return fetchJsonAbort(u, ms, c);
+  }
+  var ps = [mk(url), mk(proxyUrl)];
+  return new Promise(function(resolve){
+    var done = false, settled = 0, firstEmpty = null;
+    function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
+    function finish(v){ if (done) return; done = true; abortAll(); resolve(v); }
+    ps.forEach(function(p){
+      p.then(function(res){
+        if (done) return;
+        settled++;
+        var has = false;
+        if (res.answered && res.data) {
+          var d = res.data;
+          has = (d.streams && d.streams.length > 0) || !!d.url || (Array.isArray(d) && d.length > 0);
+        }
+        if (has) { finish(res); return; }
+        if (res.answered && res.data && !firstEmpty) firstEmpty = res;
+        if (settled >= ps.length) finish(firstEmpty || { answered: false, data: null });
+      });
+    });
+  });
+}
 /* v6.104: Rivestream lane (TEST player only) — browser-direct resolve.
    VidBolt's API answers server egress with a Cloudflare challenge, so
    this lane NEVER goes through a Worker: the browser fetches the
-   Rivestream scrapper API directly (CORS is open) and cycles backends
-   citadel -> primevids -> asiacloud -> riven; the first backend with
-   usable HLS sources wins. Response shape (verified on the staging
-   spike page): { data: { sources: [{url, quality}], captions:
-   [{label, language, file}] } }. Caption/audio labels are provider
-   labels only — never verified against the actual audio or text (one
-   spike finding: a file named Arabic.vtt carried an Albanian label).
-   A backend that answers HTTP 200 with no sources is a resolved empty
-   (try the next backend); only when no backend answered at all is the
-   lane "unreachable" (retry, never crossed — v6.80 rule). */
+   Rivestream scrapper API directly (CORS is open). Response shape
+   (verified on the staging spike page): { data: { sources: [{url,
+   quality}], captions: [{label, language, file}] } }. Caption/audio
+   labels are provider labels only — never verified against the
+   actual audio or text (one spike finding: a file named Arabic.vtt
+   carried an Albanian label).
+   v6.112: backends are raced in parallel with manifest verification
+   (see probeRivestream) — the sequential 8s-per-backend walk is
+   history. A backend that answers HTTP 200 with no sources is a
+   resolved empty; only when no backend answered at all is the lane
+   "unreachable" (never crossed — v6.80 rule). */
 var RIVER_API = "https://scrapper.rivestream.app/api";
 var RIVER_BACKENDS = ["citadel", "primevids", "asiacloud", "riven"];
 function probeRivestream(){
-  var answered = false;
-  function tryBackend(i){
-    if (i >= RIVER_BACKENDS.length) return Promise.resolve(answered ? { ok: false, streams: [], unreachable: false } : { ok: false, streams: [], unreachable: true });
-    var q = "provider=" + encodeURIComponent(RIVER_BACKENDS[i]) + "&id=" + MEDIA_TMDB;
-    if (MEDIA_TYPE === "tv") q += "&season=" + MEDIA_SEASON + "&episode=" + MEDIA_EPISODE;
-    return fetchJSON(RIVER_API + "/provider?" + q, 8000).then(function(d){
-      if (!d) return tryBackend(i + 1);
-      answered = true;
-      var data = d.data || null;
-      var sources = (data && data.sources) || [];
-      var caps = (data && data.captions) || [];
-      var subs = caps.map(function(c){ return { url: c.file || c.url || c.src || "", lang: c.language || c.lang || "", label: c.label || c.name || "" }; }).filter(function(x){ return !!x.url; });
-      var list = [];
-      sources.forEach(function(s){
-        var u = s.url || s.file || s.src || "";
-        if (!u) return;
-        /* v6.105: Rivestream sources carry no name — only a quality
-           string like "720p | Hindi". parseStream() derives the
-           Audio-menu language from the stream NAME in brackets (the
-           Castle/Prime pattern: separate probe streams per language),
-           so without a bracketed name every Rivestream stream parsed
-           as "Unknown" and audioTracks() skipped them all — the Audio
-           sheet showed nothing. Give each stream the bracketed
-           language from its quality string, so every language variant
-           appears in Audio and switches through the existing
-           selectAudio stream path (same position, same server,
-           subtitles attached). The full quality string stays in
-           `quality`; resolution variants within one language stay
-           reachable through the HLS levels in the Quality menu.
-           Labels are provider claims only — never verified spoken
-           audio. */
-        var qstr = s.quality || "";
-        var langPart = "";
-        var pipe = qstr.indexOf("|");
-        if (pipe >= 0) langPart = qstr.substring(pipe + 1).trim();
-        var nm = s.name || "";
-        if (!nm && langPart) nm = "[" + langPart + "]";
-        list.push({ url: u, name: nm, quality: qstr, format: /\.m3u8/i.test(u) ? "hls" : "", subtitles: subs });
-      });
-      var m3u8 = list.filter(function(s){ return /\.m3u8/i.test(s.url); });
-      var rest = list.filter(function(s){ return !/\.m3u8/i.test(s.url); });
-      list = m3u8.concat(rest);
-      if (!list.length) return tryBackend(i + 1);
-      return { ok: true, streams: list, raw: d };
-    }).catch(function(){ return tryBackend(i + 1); });
+  /* v6.112: parallel backend race + manifest verification. All four
+     backends are fetched concurrently with a real AbortController
+     and a 4000ms API deadline (fetchJsonAbort resolves even without
+     a controller). A backend whose answer carries .m3u8 sources is
+     a manifest candidate: its first streams are verified with
+     verifyStreamList as soon as it arrives, and a verified win
+     aborts the remaining API requests at once. If no backend has
+     .m3u8 sources, the first backend-order backend with only
+     non-.m3u8 sources is used exactly as before (no manifest
+     check). If every .m3u8 manifest fails, the lane is a resolved
+     dead answer — unless a manifest timed out unanswered, in which
+     case the lane is unreachable and never crossed. */
+  var ctls = [];
+  function parseRiver(d){
+    var data = d.data || null;
+    var sources = (data && data.sources) || [];
+    var caps = (data && data.captions) || [];
+    var subs = caps.map(function(c){ return { url: c.file || c.url || c.src || "", lang: c.language || c.lang || "", label: c.label || c.name || "" }; }).filter(function(x){ return !!x.url; });
+    var list = [];
+    sources.forEach(function(s){
+      var u = s.url || s.file || s.src || "";
+      if (!u) return;
+      /* v6.105: bracketed language from the quality string (see the
+         original comment history) — kept identical so the Audio menu
+         keeps working; labels remain provider claims only. */
+      var qstr = s.quality || "";
+      var langPart = "";
+      var pipe = qstr.indexOf("|");
+      if (pipe >= 0) langPart = qstr.substring(pipe + 1).trim();
+      var nm = s.name || "";
+      if (!nm && langPart) nm = "[" + langPart + "]";
+      list.push({ url: u, name: nm, quality: qstr, format: /\.m3u8/i.test(u) ? "hls" : "", subtitles: subs });
+    });
+    var m3u8 = list.filter(function(s){ return /\.m3u8/i.test(s.url); });
+    var rest = list.filter(function(s){ return !/\.m3u8/i.test(s.url); });
+    list = m3u8.concat(rest);
+    return { list: list, raw: d, hasM3u8: m3u8.length > 0 };
   }
-  return tryBackend(0);
+  function fetchBackend(backend, idx){
+    var ctl = null;
+    try { ctl = new AbortController(); } catch (e) {}
+    ctls.push(ctl);
+    var q = "provider=" + encodeURIComponent(backend) + "&id=" + MEDIA_TMDB;
+    if (MEDIA_TYPE === "tv") q += "&season=" + MEDIA_SEASON + "&episode=" + MEDIA_EPISODE;
+    return fetchJsonAbort(RIVER_API + "/provider?" + q, 4000, ctl).then(function(res){
+      if (!res.answered) return { idx: idx, backend: backend, answered: false, list: [], raw: null, hasM3u8: false };
+      var p = parseRiver(res.data);
+      return { idx: idx, backend: backend, answered: true, list: p.list, raw: p.raw, hasM3u8: p.hasM3u8 };
+    });
+  }
+  return new Promise(function(resolve){
+    var done = false, settled = 0, anyAnswered = false, apiDone = false;
+    var m3u8Cands = [], nonM3u8Cands = [];
+    var manifestBusy = false, manifestTried = {};
+    function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
+    function finish(v){ if (done) return; done = true; abortAll(); resolve(v); }
+    function tryManifests(){
+      if (manifestBusy) return;
+      var cand = null, i;
+      for (i = 0; i < m3u8Cands.length; i++) { if (!manifestTried[m3u8Cands[i].idx]) { cand = m3u8Cands[i]; break; } }
+      if (!cand) return;
+      manifestBusy = true; manifestTried[cand.idx] = true;
+      verifyStreamList(cand.list, 3000).then(function(v){
+        manifestBusy = false;
+        if (done) return;
+        if (v.verified) { finish({ ok: true, streams: cand.list, raw: cand.raw }); return; }
+        cand.manifestUnanswered = !!v.anyUnanswered;
+        tryManifests();
+        maybeDecide();
+      });
+    }
+    function maybeDecide(){
+      if (done || manifestBusy) return;
+      var i;
+      for (i = 0; i < m3u8Cands.length; i++) { if (!manifestTried[m3u8Cands[i].idx]) { tryManifests(); return; } }
+      if (!apiDone) return;
+      if (m3u8Cands.length) {
+        var anyUnans = false;
+        for (i = 0; i < m3u8Cands.length; i++) { if (m3u8Cands[i].manifestUnanswered) anyUnans = true; }
+        finish(anyUnans ? { ok: false, streams: [], unreachable: true } : { ok: false, streams: [], unreachable: false });
+        return;
+      }
+      if (nonM3u8Cands.length) {
+        nonM3u8Cands.sort(function(a, b){ return a.idx - b.idx; });
+        var first = nonM3u8Cands[0];
+        finish({ ok: true, streams: first.list, raw: first.raw });
+        return;
+      }
+      finish(anyAnswered ? { ok: false, streams: [], unreachable: false } : { ok: false, streams: [], unreachable: true });
+    }
+    RIVER_BACKENDS.forEach(function(b, idx){
+      fetchBackend(b, idx).then(function(res){
+        if (done) return;
+        settled++;
+        if (res.answered) anyAnswered = true;
+        if (res.answered && res.list.length) {
+          if (res.hasM3u8) { m3u8Cands.push(res); tryManifests(); }
+          else nonM3u8Cands.push(res);
+        }
+        if (settled >= RIVER_BACKENDS.length) { apiDone = true; maybeDecide(); }
+        else maybeDecide();
+      });
+    });
+  });
 }
 function fetchJSONProxy(url, ms){ return fetchJSON(WORKER + encodeURIComponent(url), ms); }
 function probeRW(srv){
@@ -1461,10 +1701,13 @@ function probeRW(srv){
   var url;
   if (provider === "moviebox") url = streamsUrl(VELVET_API, provider);
   else url = streamsUrl(CASTLE_API, provider);
-  return fetchJSON(url, 8000).then(function(d){
-    if (d) return d;
-    return fetchJSONProxy(url, 8000);
-  }).then(function(d){
+  /* v6.112: direct and proxy legs race in parallel (4s API deadline,
+     first answer with streams wins, the other is aborted — see
+     raceJsonAnswers); the old sequential 8s + 8s walk is history.
+     The returned list is then verified with a real stream load
+     before the lane is called ok (see verifyStreamList). */
+  return raceJsonAnswers(url, WORKER + encodeURIComponent(url), 4000).then(function(res){
+    var d = res.answered ? res.data : null;
     if (!d) return { ok: false, streams: [], unreachable: true };
     d = stripPreviews(d);
     /* v6.95: a top-level subtitles/subs array on a streams response is
@@ -1478,8 +1721,13 @@ function probeRW(srv){
     if (d.streams && d.streams.length) list = d.streams;
     else if (d.url) list = [{ url: d.url, name: d.name || "", quality: d.quality || "", format: d.format || "", subtitles: d.subtitles || d.subs || [] }];
     else if (Array.isArray(d)) list = d;
-    return { ok: list.length > 0, streams: list, raw: d };
-  }).catch(function(){ return { ok: false, streams: [] }; });
+    if (!list.length) return { ok: false, streams: [], unreachable: false };
+    return verifyStreamList(list, 3000).then(function(v){
+      if (v.verified) return { ok: true, streams: list, raw: d };
+      if (v.anyUnanswered) return { ok: false, streams: [], unreachable: true };
+      return { ok: false, streams: [], unreachable: false };
+    });
+  }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
 }
 var PROBE = {};
 var bestIdx = -1;
@@ -1487,26 +1735,43 @@ var bestIdx = -1;
    the play chain share a single fetch, so a slow lane is never fetched
    twice and never discarded by one caller while another still waits. */
 var PROBE_P = {};
+/* v6.112: CROSS_GEN — incremented every time a playback/decision point
+   crosses a lane (see crossLane in the next script block). A probe
+   started BEFORE the cross resolves with a stale answer: it must
+   neither lift that cross nor revive the dead streams in PROBE. */
+var CROSS_GEN = {};
 function probeLane(srv, fresh){
   var key = srv.id + "|" + MEDIA_TYPE + ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE;
   if (fresh || !PROBE_P[key]) {
+    var myCrossGen = CROSS_GEN[srv.id] || 0;
     /* v6.110: only the LATEST probe for this lane may write — a superseded
        promise resolving late (ok, with stale streams) used to lift a
        cross the playback failure had earned and revive dead streams in
        PROBE, so the lane looked selectable again after failing. */
     var chained = probeRW(srv).then(function(r){
       if (PROBE_P[key] !== chained) return r;
-      PROBE[srv.id] = r;
-      harvestTitleSubs();
-      /* v6.72: the cross follows the LAST probe answer too — a lane the
-         chain skips on its probe alone (never opened) must still show
-         crossed. Any later ok answer lifts it; the chain's fresh
-         re-probe is the revival path for transient empties.
-         v6.80: a TIMEOUT is not an answer — both fetches unanswered
-         (unreachable) means the lane was never reached, usually a slow
-         net, and must never cross it. Only an API that actually answered
-         "no streams" earns the cross. */
-      if (r.ok) delete LANE_DEAD[srv.id]; else if (!r.unreachable) LANE_DEAD[srv.id] = true;
+      /* v6.112 stale-write audit: if a cross was earned after this
+         probe started, this answer is stale — write nothing, so it
+         can neither lift the cross nor re-cross a lane that is
+         playing. The caller of this probe (probeAgain) still gets
+         r and decides for itself. A dead answer resolving while
+         this lane is actually playing is likewise stale. */
+      var crossChanged = (CROSS_GEN[srv.id] || 0) !== myCrossGen;
+      var playingNow = false;
+      try { playingNow = (typeof curServer !== "undefined" && curServer === srv.id && typeof playedOnce !== "undefined" && playedOnce && typeof video !== "undefined" && video && !video.paused); } catch (e) {}
+      if (!crossChanged && !(playingNow && !r.ok)) {
+        PROBE[srv.id] = r;
+        harvestTitleSubs();
+        /* v6.72: the cross follows the LAST probe answer too — a lane the
+           chain skips on its probe alone (never opened) must still show
+           crossed. Any later ok answer lifts it; the chain's fresh
+           re-probe is the revival path for transient empties.
+           v6.80: a TIMEOUT is not an answer — both fetches unanswered
+           (unreachable) means the lane was never reached, usually a slow
+           net, and must never cross it. Only an API that actually answered
+           "no streams" earns the cross. */
+        if (r.ok) delete LANE_DEAD[srv.id]; else if (!r.unreachable) LANE_DEAD[srv.id] = true;
+      }
       return r;
     });
     PROBE_P[key] = chained;
@@ -2109,6 +2374,11 @@ var chainActive = false, deferredLanes = {}, adoptedDeferred = {};
    stream failed, dead embed), never on a mere probe reading; cleared
    when the lane plays again or the episode changes. */
 var LANE_DEAD = {};
+/* v6.112: crossLane — the ONLY way a playback/decision point crosses a
+   lane. It bumps CROSS_GEN so a probe that started before the cross
+   can never write over it (see probeLane). probeLane's own cross
+   write does not use this helper: it is the probe answer itself. */
+function crossLane(id){ LANE_DEAD[id] = true; CROSS_GEN[id] = (CROSS_GEN[id] || 0) + 1; }
 /* v6.110: resumePos = position (seconds) of a stream that actually played,
    saved before a server switch so a failure fallback resumes there
    instead of restarting at 0; consumed by the next native start, reset
@@ -2801,16 +3071,16 @@ function failStream(why){
         }
       }
     }
-    LANE_DEAD[curServer] = true; /* v6.71: every stream tried (or none existed) — proven dead, cross it */
+    crossLane(curServer); /* v6.71: every stream tried (or none existed) — proven dead, cross it */
     failoverFrom(curServer, why);
-  } catch (e) { try { LANE_DEAD[curServer] = true; } catch (e2) {} failoverFrom(curServer, why); }
+  } catch (e) { try { crossLane(curServer); } catch (e2) {} failoverFrom(curServer, why); }
 }
 function playNative(streams){
   curStreams = streams.map(parseStream).filter(function(x){ return x.url; });
   /* v6.110: no usable stream after parsing is a resolved empty, like the
      probe-empty branch — cross the lane (Velvet pattern) instead of
      failing over with the lane still looking selectable. */
-  if (!curStreams.length) { LANE_DEAD[curServer] = true; failoverFrom(curServer, "No streams found on this server"); return; }
+  if (!curStreams.length) { crossLane(curServer); failoverFrom(curServer, "No streams found on this server"); return; }
   triedStreamIdx = {}; /* fresh lane attempt — every stream untried */
   var pick = curStreams[0], hi = -1;
   for (var i = 0; i < curStreams.length; i++) if (/hindi/i.test(curStreams[i].lang)) { hi = i; break; }
@@ -2899,8 +3169,8 @@ function nextFailoverCandidate(failedId){
      next second), so a live lane sat last while a later, worse server
      played, and the chain stopped before ever trying it. His order IS
      the priority order: first server best, each next one a step down,
-     last ones backup-only. The probe inside openPlayer (with the fresh
-     re-probe) is the only judge of whether a lane plays — ordering
+     last ones backup-only. The manifest-verified probe inside openPlayer
+     (one decision, v6.112) is the only judge of whether a lane plays — ordering
      must never pre-judge it. Untried lanes are never skipped. */
   for (var i = 0; i < SERVERS.length; i++) {
     var s = SERVERS[i];
@@ -2971,32 +3241,25 @@ function openPlayer(srvId, manual){
       armChainGuard(); /* v6.74: the adopted load stalls without ever entering playPickedStream — guard it too */
       attemptPlay();
     }
-    else if (p && p.streams && p.streams.length) playNative(p.streams);
+    else if (!manual && p && p.ok && p.streams && p.streams.length && !LANE_DEAD[srvId]) playNative(p.streams);
     else {
       showSpin(true);
-      setStatus("Checking " + serverName(srvId)); /* v6.85: the status line is the only progress the user sees while probes run — the launcher sequence stops painting once the chain owns the pick, so the chain paints its own state here and on every retry below */
-      /* v6.70: NO race — the chain awaits the lane's real answer. The
-         6s race skipped slow lanes that were actually available, and
-         the chain then settled on a later server (the fake skip). An
-         empty list is not proof of death either: the list APIs blip
-         transiently, and the same lane plays fine on a fresh tap
-         seconds later — so one fresh re-probe runs before the lane
-         is skipped. Probes are shared per lane+episode, so the retry
-         is the only extra fetch. */
-      /* v6.81: NO answer is not death — on a slow net both probe legs
-         can time out while the lane is available (it plays on a retry
-         seconds later: his report 19:07 PKT). An unanswered probe retries
-         the SAME lane, bounded; only an API that actually answered "no
-         streams" skips it. A resolved empty answer fails over at once
-         (v6.88: only after ONE fresh re-probe also comes back empty).
-         Manual taps keep a single fresh round — the user can re-tap. */
-      var unreachRounds = 0;
-      var emptyRounds = 0; /* v6.88: one fresh re-probe on a resolved empty too (see probeAgain) */
-      /* v6.85: probe backstop — probeLane's legs are bounded (~16s/round,
-         3 rounds), so a probe still unanswered at 60s is wedged beyond its
-         design bounds. Fail over with a toast instead of sitting black and
-         silent; a manual pick disarms it via the curServer check in the
-         .then below. Native branch only — embeds never auto-switch. */
+      setStatus("Checking " + serverName(srvId)); /* v6.85: the status line is the only progress the user sees while probes run — the launcher sequence stops painting once the chain owns the pick, so the chain paints its own state here */
+      /* v6.112 ONE DECISION (all native lanes): the probe is now
+         manifest-verified (see verifyStreamList), so its answer is
+         authentic and needs NO second round — the v6.70/v6.81/v6.88
+         empty/unreachable re-probe loops are removed. A resolved
+         dead answer crosses and fails over at once; an unreachable
+         answer fails over at once without crossing. A manual tap
+         ALWAYS runs a fresh verified probe (probeAgain(true) below)
+         and never serves the cached answer, so a retry re-checks
+         freshly and confirms the lane is truly unavailable. */
+      /* v6.85: probe backstop — a verified probe settles in ~7s
+         (one API deadline + one manifest deadline), so a probe still
+         unanswered at 60s is wedged beyond its design bounds. Fail
+         over with a toast instead of sitting black and silent; a
+         manual pick disarms it via the curServer check in the .then
+         below. Native branch only — embeds never auto-switch. */
       var probeGuard = null;
       var armProbeGuard = function(){ if (probeGuard) clearTimeout(probeGuard); probeGuard = setTimeout(function(){ probeGuard = null; if (curServer === srvId) { showSpin(false); failoverFrom(srvId, serverName(srvId) + ": no response"); } }, 60000); };
       var probeAgain = function(fresh){
@@ -3007,21 +3270,13 @@ function openPlayer(srvId, manual){
           maybeAdoptDeferred(srvId, r);
           if (curServer !== srvId) return;
           if (r.ok) { delete LANE_DEAD[srvId]; showSpin(false); playNative(r.streams); return; }
-          /* v6.88 FAKE SKIP FIX (his report 20:27 PKT, Spider-Man 969681):
-             a resolved empty answer is NOT proof the lane is dead — the
-             list APIs blip transiently (one "count: 0" answer, healthy the
-             next second), and the auto chain trusted the background
-             probe's single cached answer without ever re-fetching, so it
-             crossed a live lane and settled on a later server. The user
-             never opens the panel — whatever plays is what plays — so a
-             skip must be earned: the auto chain gets ONE fresh re-probe
-             on an empty answer before the lane is crossed or skipped.
-             Only two empty answers in a row fail over. Manual taps keep
-             a single fresh round (re-tap to retry). This restores the
-             v6.70 rule that v6.81 dropped. */
-          if (!r.unreachable && !manual && emptyRounds < 1) { emptyRounds++; setStatus("Retrying " + serverName(srvId) + "…"); probeAgain(true); return; }
-          if (!r.unreachable) { showSpin(false); LANE_DEAD[srvId] = true; failoverFrom(srvId, serverName(srvId) + ": no stream found"); return; }
-          if (!manual && unreachRounds < 2) { unreachRounds++; setStatus("Retrying " + serverName(srvId) + "…"); probeAgain(true); return; }
+          /* v6.112 ONE DECISION: no re-probe rounds for any lane.
+             The probe above is manifest-verified, so one answer is
+             the decision. Resolved dead crosses and fails over at
+             once; unreachable fails over at once without crossing
+             (v6.80). A manual re-tap starts a fresh verified probe
+             via probeLane(srv, true), never a cached dead answer. */
+          if (!r.unreachable) { showSpin(false); crossLane(srvId); failoverFrom(srvId, serverName(srvId) + ": no stream found"); return; }
           showSpin(false);
           failoverFrom(srvId, serverName(srvId) + ": no stream found"); /* unmarked: unreachable never crosses (v6.80) */
         });
