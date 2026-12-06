@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThugTV-method spike — STAGING ONLY, NOT live</title>
+<style>
+body{background:#111;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+h1{font-size:18px} p{color:#bbb;font-size:14px}
+button{background:#1db954;color:#000;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:4px 4px 4px 0;cursor:pointer}
+button.play{background:#e50914;color:#fff}
+button:disabled{opacity:.45}
+#log{background:#000;border:1px solid #333;border-radius:8px;padding:10px;font-family:monospace;font-size:12.5px;white-space:pre-wrap;max-height:300px;overflow:auto}
+table{border-collapse:collapse;margin:10px 0;width:100%;font-size:13px}
+td,th{border:1px solid #333;padding:6px;text-align:left}
+video{width:100%;max-width:720px;background:#000;border-radius:8px}
+.warn{color:#f5c542}
+</style>
+</head>
+<body>
+<h1>ThugTV-method spike — STAGING ONLY (NOT the live player)</h1>
+<p>This page checks ThugTV's per-title server API from THIS device's connection. Step 1 tries the API <b>browser-direct</b> (expected to fail: the API only allows Origin https://thugtv.st). Step 2 uses a test-only scratch Worker proxy that re-serves the same API with open CORS. The log <b>never shows full stream URLs, tokens or signatures</b> — hosts + qualities only.</p>
+<div id="titles"></div>
+<video id="v" controls playsinline></video>
+<div id="tracks" class="warn"></div>
+<h2>Server list</h2>
+<div id="servers">No title loaded yet.</div>
+<h2>Log</h2>
+<div id="log"></div>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script>
+const PROXY = "https://thugtv-spike-proxy.siprasohaib10.workers.dev";
+const TITLES = [
+  {label:"Fight Club (movie 550)", kind:"movie", id:"550"},
+  {label:"Spider-Man: Brand New Day (movie 969681)", kind:"movie", id:"969681"},
+  {label:"Iron Man (movie 1726)", kind:"movie", id:"1726"},
+  {label:"Swapped (movie 1007757)", kind:"movie", id:"1007757"},
+  {label:"Breaking Bad S1E1 (tv 1396)", kind:"tv", id:"1396", s:"1", e:"1"},
+  {label:"All the Love Our Hearts Carry S1E1 (tv 233732)", kind:"tv", id:"233732", s:"1", e:"1"},
+];
+const logEl = document.getElementById("log");
+const video = document.getElementById("v");
+let lastData = null, hls = null, samples = [];
+function ts(){ return new Date().toLocaleTimeString(); }
+function log(msg){ logEl.textContent += "[" + ts() + "] " + msg + "\n"; logEl.scrollTop = logEl.scrollHeight; }
+function hostOf(u){ try { return new URL(u).hostname; } catch(e){ return "(none)"; } }
+function renderServers(data){
+  const rows = data.sources.map((s,i)=>{
+    const au = (s.audioStreams||[]).map(a=>a.lang||a.label).join(", ") || "—";
+    const qv = (s.qualityVariants||[]).map(v=>v.label).join("/");
+    return "<tr><td>"+(i+1)+"</td><td>"+s.name+"</td><td>"+s.type+"</td><td>"+(s.quality||"—")+(qv?" ("+qv+")":"")+"</td><td>"+au+"</td><td>"+(s.subtitles||[]).length+"</td><td>"+hostOf(s.url||"")+"</td></tr>";
+  }).join("");
+  document.getElementById("servers").innerHTML =
+    "<table><tr><th>#</th><th>Server</th><th>Type</th><th>Quality</th><th>Audio langs</th><th>Subs</th><th>Host</th></tr>"+rows+"</table>"
+    + '<button class="play" onclick="playLane(\'Citadel\')">Play Citadel</button>'
+    + '<button class="play" onclick="playLane(\'Velvet\')">Play Velvet</button>'
+    + '<button class="play" onclick="playLane(\'MovieBox\')">Play MovieBox</button>';
+}
+async function loadTitle(t){
+  document.getElementById("tracks").textContent = "";
+  log("=== " + t.label + " ===");
+  // Step 1: browser-direct (expected CORS failure).
+  const directUrl = t.kind === "tv"
+    ? "https://thugtv.st/api/stream/tv/"+t.id+"/"+(t.s||"1")+"/"+(t.e||"1")
+    : "https://thugtv.st/api/stream/movie/"+t.id;
+  try {
+    const r = await fetch(directUrl, {headers:{Referer:"https://thugtv.st/"}});
+    log("Step 1 direct API: HTTP " + r.status + " (readable — CORS allowed from this origin)");
+    const d = await r.json();
+    log("Step 1 direct: " + (d.sources||[]).length + " sources, pending=" + d.pending);
+    lastData = d; renderServers(d); return;
+  } catch(err){
+    log("Step 1 direct API: fetch FAILED (" + err.name + ": " + err.message + ") — likely CORS block (API allows only Origin https://thugtv.st). Status unknown, NOT a 403 claim.");
+  }
+  // Step 2: via scratch proxy.
+  const q = PROXY + "/api?kind="+t.kind+"&id="+t.id+"&s="+(t.s||"1")+"&e="+(t.e||"1");
+  try {
+    const r = await fetch(q);
+    log("Step 2 proxy API: HTTP " + r.status);
+    const d = await r.json();
+    log("Step 2 proxy: " + (d.sources||[]).length + " sources, pending=" + d.pending);
+    (d.sources||[]).forEach(s=>{
+      log("  - " + s.name + " [" + s.type + "] q=" + (s.quality||"—") + " audio=[" + ((s.audioStreams||[]).map(a=>a.lang).join(",")) + "] subs=" + (s.subtitles||[]).length + " host=" + hostOf(s.url||""));
+    });
+    lastData = d; renderServers(d);
+  } catch(err){
+    log("Step 2 proxy API FAILED: " + err.name + " " + err.message);
+  }
+}
+function playLane(name){
+  if(!lastData){ log("No data loaded yet."); return; }
+  const src = (lastData.sources||[]).find(s=>s.name===name);
+  if(!src || !src.url){ log("Lane " + name + ": no URL in API answer (empty) — cannot play."); return; }
+  log("Playing " + name + ": host=" + hostOf(src.url) + " quality=" + (src.quality||"—") + " via proxy playlist rewrite (segments direct from host).");
+  samples = [];
+  if(hls){ hls.destroy(); hls = null; }
+  const playUrl = PROXY + "/proxy?url=" + encodeURIComponent(src.url);
+  const onMeta = ()=>{ log(name + ": loadedmetadata duration=" + Math.round(video.duration) + "s size=" + video.videoWidth + "x" + video.videoHeight); };
+  const onPlay = ()=>{ log(name + ": playing event"); };
+  const onErr = ()=>{ log(name + ": video error code=" + (video.error && video.error.code)); };
+  video.removeEventListener("loadedmetadata", onMeta); video.removeEventListener("playing", onPlay); video.removeEventListener("error", onErr);
+  video.addEventListener("loadedmetadata", onMeta); video.addEventListener("playing", onPlay); video.addEventListener("error", onErr);
+  video.onTimeUpdate = ()=>{
+    const t = Math.floor(video.currentTime);
+    if([1,3,5].includes(t) && !samples.includes(t)){ samples.push(t); log(name + ": timeupdate " + t + "s / " + Math.round(video.duration) + "s"); }
+  };
+  if(window.Hls && Hls.isSupported()){
+    hls = new Hls({maxBufferLength: 30});
+    hls.loadSource(playUrl);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ log(name + ": manifest parsed, audioTracks=" + hls.audioTracks.length + " subtitleTracks=" + hls.subtitleTracks.length);
+      document.getElementById("tracks").textContent = "Audio: " + hls.audioTracks.map(a=>(a.name||a.lang)).join(" | ") + " || Subtitles: " + hls.subtitleTracks.map(a=>(a.name||a.lang)).join(" | ");
+      video.play().catch(e=>log(name + ": play() rejected: " + e.message));
+    });
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, ()=>{ log(name + ": audio tracks updated: " + hls.audioTracks.map(a=>(a.name||a.lang)).join(", ")); });
+    hls.on(Hls.Events.ERROR, (ev, data)=>{ if(data && data.fatal) log(name + ": hls.js FATAL " + data.type + "/" + data.details); });
+  } else if(video.canPlayType("application/vnd.apple.mpegurl")){
+    video.src = playUrl;
+    video.play().catch(e=>log(name + ": play() rejected: " + e.message));
+  } else {
+    log("HLS not supported in this browser.");
+  }
+}
+const box = document.getElementById("titles");
+TITLES.forEach(t=>{
+  const b = document.createElement("button");
+  b.textContent = t.label;
+  b.onclick = ()=>loadTitle(t);
+  box.appendChild(b);
+});
+log("Spike ready. Pick a title. Direct API attempt runs first, proxy fallback second.");
+</script>
+</body>
+</html>
