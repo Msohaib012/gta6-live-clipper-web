@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nxsha Sandbox Spike — Swapped (TMDB 1007757)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; margin:0; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.note { color:#aaa; font-size:14px; margin:0 0 16px; }
+  h2 { font-size:16px; margin:24px 0 6px; }
+  .obs { color:#ffd76a; font-size:14px; margin:0 0 8px; }
+  iframe { width:100%; height:420px; border:1px solid #444; background:#000; display:block; }
+  .status { margin-top:24px; padding:12px; border:1px dashed #666; font-size:14px; }
+  code { color:#9fd6ff; }
+</style>
+</head>
+<body>
+<h1>Nxsha Sandbox Spike — Swapped (2026), TMDB 1007757</h1>
+<p class="note">Test-only spike. Same Nxsha embed URL in both frames. Observe only — do not sign in, do not download. The tester checks playback, picture, time progress, and pop-up ads in each frame.</p>
+
+<h2>1. SANDBOXED iframe</h2>
+<p class="obs">Observe: does video play with picture + progressing time? Do pop-up ads open? Does the player show a "remove sandboxing" message?</p>
+<iframe src="https://nxsha.space/embed/movie/1007757?color=netflix" sandbox="allow-scripts allow-same-origin allow-presentation allow-modals" allowfullscreen title="Nxsha sandboxed"></iframe>
+
+<h2>2. PLAIN (control) iframe</h2>
+<p class="obs">Observe: same checks as above, for comparison. Pop-up ads expected here if the embed opens them.</p>
+<iframe src="https://nxsha.space/embed/movie/1007757?color=netflix" allowfullscreen title="Nxsha plain control"></iframe>
+
+<div class="status">
+  <strong>Tester notes (manual):</strong><br>
+  Sandboxed frame — plays? picture? time? pop-ups?<br>
+  Plain frame — plays? picture? time? pop-ups?<br>
+  Sandbox attribute used: <code>sandbox="allow-scripts allow-same-origin allow-presentation allow-modals"</code> (no allow-popups, no allow-top-navigation).
+</div>
+</body>
+</html>
