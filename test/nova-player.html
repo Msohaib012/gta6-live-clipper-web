@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.115</title>
+<title>Nova Player — v6.116</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,12 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.116 (TEST player only): ThugTV fragment-retry relaxation —
+   probeThugtv() tags its streams slowFrag:true; playPickedStream()
+   builds hls.js with relaxed fragment settings (20s timeout, 4
+   retries, 20s max retry timeout) for flagged streams only; global
+   HLS_OPTS unchanged for every other lane. v6.115 comment below
+   is history. */
 /* v6.115 (TEST player only): ThugTV/Citadel lane (spike-proven 6/6
    titles in the cloud browser and on his phone — Citadel plays,
    Velvet upstream-dead 503, MovieBox/Prime empty). The ThugTV API
@@ -1075,7 +1081,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.115"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.116"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1313,7 +1319,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1767,7 +1773,7 @@ function probeThugtv(){
       aud.forEach(function(a){
         var u = a.url || a.file || a.src || "";
         if (!u) return;
-        list.push({ url: proxied(u), name: "[" + (a.label || a.lang || "Audio") + "]", quality: cit.quality || "", format: "hls", subtitles: subs });
+        list.push({ url: proxied(u), name: "[" + (a.label || a.lang || "Audio") + "]", quality: cit.quality || "", format: "hls", subtitles: subs, slowFrag: true });
       });
     }
     if (!list.length) {
@@ -1776,10 +1782,10 @@ function probeThugtv(){
         vars.forEach(function(v){
           var u = v.url || v.file || v.src || "";
           if (!u) return;
-          list.push({ url: proxied(u), name: "", quality: v.label || cit.quality || "", format: "hls", subtitles: subs });
+          list.push({ url: proxied(u), name: "", quality: v.label || cit.quality || "", format: "hls", subtitles: subs, slowFrag: true });
         });
       } else if (cit.url) {
-        list.push({ url: proxied(cit.url), name: "", quality: cit.quality || "", format: "hls", subtitles: subs });
+        list.push({ url: proxied(cit.url), name: "", quality: cit.quality || "", format: "hls", subtitles: subs, slowFrag: true });
       }
     }
     if (!list.length) return { ok: false, streams: [], unreachable: false };
@@ -2306,7 +2312,7 @@ function parseStream(s){
      use file; entries without a URL are dropped, never rendered. */
   var rawSubs = s.subtitles || s.subs || [];
   var normSubs = rawSubs.map(function(x){ return { url: x.url || x.file || "", lang: x.lang || "", label: x.label || x.name || "" }; }).filter(function(x){ return !!x.url; });
-  return { url: url, lang: prettyLang(lang, lang), qual: qual, name: name, force: !!s.forceHls, format: s.format || "", subs: normSubs };
+  return { url: url, lang: prettyLang(lang, lang), qual: qual, name: name, force: !!s.forceHls, format: s.format || "", subs: normSubs, slowFrag: !!s.slowFrag };
 }
 
 /* v6.5: server rows are name-only (user order) — no quality kid-rows, no
@@ -3018,7 +3024,7 @@ function playPickedStream(st, pos, autoplay){
     hlsWaitN = 0;
   } else hlsWaitN = 0;
   if (window.Hls && Hls.isSupported() && needsHls) {
-    hls = new Hls(HLS_OPTS); /* v6.32: never render HLS subtitles natively (DEFAULT=YES rendition showed captions on Bolt) */
+    hls = new Hls(st.slowFrag ? Object.assign({}, HLS_OPTS, { fragLoadingTimeOut: 20000, fragLoadingMaxRetry: 4, fragLoadingMaxRetryTimeout: 20000 }) : HLS_OPTS); /* v6.32: never render HLS subtitles natively (DEFAULT=YES rendition showed captions on Bolt); v6.116: relaxed fragment policy for slowFrag (ThugTV) streams only */
     hls.loadSource(st.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, function(){
