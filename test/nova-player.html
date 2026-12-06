@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.112</title>
+<title>Nova Player — v6.113</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,30 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.113 (TEST player only): never skip unreachable natives to Vega
+   (his phone screenshot 12:49 PKT — Servers panel showed Arenaflix/
+   Bolt/Velvet crossed, Prime + Rivestream uncrossed, Vega checked and
+   playing, on a 48.7 KB/s connection). Mechanism: directFirstPlay
+   opens the first native at once and the chain walks via failoverFrom
+   -> nextFailoverCandidate; v6.112 failed an unreachable probe over
+   AT ONCE, so on a slow net every native timed out in turn and the
+   chain landed on Vega, an embed with no probe at all, and the natives
+   were never retried. Fix, scoped to the decision points only: (1) an
+   EMBED GATE in nextFailoverCandidate — the auto chain may move to an
+   embed only when every native lane has a verified-dead answer or has
+   exhausted its unreachable retries; otherwise it goes back to the
+   first such native lane. (2) UNREACHABLE RETRY, same lane only — an
+   unreachable verified probe is retried fresh at most twice (3 attempts
+   total, "Retrying <name>…") before the chain moves on; a verified-
+   dead answer still moves on at once with no retry. (3) LAUNCHER
+   FALLBACK — finishProbe/maybeAdoptLate pick Vega ONLY when every
+   native probe answer is verified dead; unresolved/unreachable natives
+   mean NO pick (launcher stays on "Checking servers...", late probes
+   adopt it). After bounded retries for every native are exhausted,
+   the embed fallback IS allowed as last resort and the natives stay
+   uncrossed. Verified probes, captions, audio, server order, embed
+   lanes and the ARENAFLIX watermark are untouched. v6.112 comment
+   below is history. */
 /* v6.112 (TEST player only): fast + authentic checks for EVERY native
    lane (his correction — not Rivestream-only: Arenaflix, Bolt, Prime,
    Velvet and Rivestream). The old probe only read the API's stream
@@ -1032,7 +1056,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.112"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.113"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1270,7 +1294,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only) ============ */
+/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -2097,6 +2121,18 @@ var probeDone = 0, probeTotal = 0;
     });
   });
   setTimeout(function(){ if (probeDone < probeTotal) { probesDone = true; maybeFinish(); } }, 14000);
+  /* v6.113: Vega ONLY when every native probe answer is verified dead
+     (ok:false, unreachable:false). Unresolved or unreachable natives
+     mean NO pick — the launcher stays on "Checking servers..." and
+     late probes adopt it via maybeAdoptLate. */
+  function allNativesVerifiedDead(){
+    for (var i = 0; i < SERVERS.length; i++) {
+      if (SERVERS[i].lane !== "native") continue;
+      var pr = PROBE[SERVERS[i].id];
+      if (!pr || pr.ok || pr.unreachable) return false;
+    }
+    return true;
+  }
   function finishProbe(){
     if (finished) return; finished = true;
     if (cycTimer) clearInterval(cycTimer);
@@ -2118,7 +2154,7 @@ var probeDone = 0, probeTotal = 0;
        launcher stays, late probes adopt it below, and a tap never opens
        the empty embed server. A missing cross is NOT proof a server
        works — it also means its probe never finished. */
-    if (bestIdx < 0 && probeDone >= probeTotal) bestIdx = serverIndex("hindi"); /* Vega, first embed server (v6.104: no longer hardcoded 4 — Rivestream shifted it) */
+    if (bestIdx < 0 && probeDone >= probeTotal && allNativesVerifiedDead()) bestIdx = serverIndex("hindi"); /* Vega, first embed server — v6.113: ONLY when every native is verified dead, never on unreachable/unresolved (v6.104: no longer hardcoded 4 — Rivestream shifted it) */
     if (bestIdx < 0) { setStatus("Checking servers..."); if (!curServer) setSrcLine("SERVER", 0); lauReadyIdx = -1; }
     else { setStatus("Ready"); if (!curServer) setSrcLine(SERVERS[bestIdx].name, bestIdx); lauReadyIdx = bestIdx; }
     renderSrvPanel();
@@ -2140,8 +2176,8 @@ var probeDone = 0, probeTotal = 0;
       autoOpenFromLauncher();
       return;
     }
-    if (probeDone >= probeTotal) {
-      bestIdx = serverIndex("hindi"); /* all natives resolved dead — Vega fallback, as before (v6.104: no longer hardcoded 4) */
+    if (probeDone >= probeTotal && allNativesVerifiedDead()) {
+      bestIdx = serverIndex("hindi"); /* all natives verified dead — Vega fallback, as before (v6.104: no longer hardcoded 4; v6.113: gated on verified-dead only) */
       setStatus("Ready"); if (!curServer) setSrcLine(SERVERS[bestIdx].name, bestIdx);
       renderSrvPanel();
       lauReadyIdx = bestIdx;
@@ -2365,6 +2401,11 @@ function setFrameUrl(url){
 var setDoubleTap = true, setAutoNext = false;
 var aspectMode = "contain", speedVal = 1, qualityLabel = "Auto";
 var failChain = [], hlsFailed = false;
+/* v6.113: native lanes whose bounded unreachable retries are exhausted
+   in the current auto chain — the embed gate uses this so it can go
+   back to an untried/unexhausted native instead of Vega, without ever
+   looping on an exhausted lane. Reset on every manual pick. */
+var v113UnreachDone = {};
 /* v6.64: auto-chain state — a lane whose probe was merely SLOW (6s race)
    is deferred, not dead: when its probe lands ok while no server is
    playing yet and the user has not picked manually, it is adopted. */
@@ -3161,6 +3202,7 @@ function armWatchdog(srv){
    (probe empty after retry, every stream failed, dead embed) — never
    on a mere probe reading. Unresolved / untried lanes show no mark. */
 function probeDead(id){ var pr = PROBE[id]; return !!(pr && !pr.ok && !pr.unreachable); }
+function isNativeDead(id){ var pr = PROBE[id]; return !!(LANE_DEAD[id] || (pr && !pr.ok && !pr.unreachable)); }
 function nextFailoverCandidate(failedId){
   /* v6.88 FAKE SKIP FIX (his report 20:27 PKT, Spider-Man 969681): STRICT
      menu order, no probe-based reordering. The old code sent lanes with
@@ -3175,6 +3217,19 @@ function nextFailoverCandidate(failedId){
   for (var i = 0; i < SERVERS.length; i++) {
     var s = SERVERS[i];
     if (s.id === failedId || failChain.indexOf(s.id) >= 0) continue;
+    if (s.lane === "native") return s.id;
+    /* v6.113 EMBED GATE: an embed is the first untried candidate only
+       in menu order — but the chain must NEVER move to it while a
+       native lane still has no verified-dead answer and has not
+       exhausted its unreachable retries. Go back to the first such
+       native lane instead; only when every native is verified dead
+       or retry-exhausted may the embed be returned (last resort,
+       natives staying uncrossed). */
+    for (var j = 0; j < SERVERS.length; j++) {
+      var n = SERVERS[j];
+      if (n.lane !== "native" || n.id === failedId || v113UnreachDone[n.id]) continue;
+      if (!isNativeDead(n.id)) return n.id;
+    }
     return s.id;
   }
   return null;
@@ -3211,7 +3266,7 @@ function openPlayer(srvId, manual){
   if (preload && !usePre) destroyPreload();
   stopAll(!!usePre);
   curServer = srvId;
-  if (manual) failChain = [srvId];
+  if (manual) { failChain = [srvId]; v113UnreachDone = {}; }
   else if (failChain.indexOf(srvId) < 0) failChain.push(srvId);
   closeAllSheets();
   if (!splashHold) $("launcher").classList.add("hidden"); /* v6.65: splash hold keeps the fake launcher up during direct play */
@@ -3247,11 +3302,14 @@ function openPlayer(srvId, manual){
       setStatus("Checking " + serverName(srvId)); /* v6.85: the status line is the only progress the user sees while probes run — the launcher sequence stops painting once the chain owns the pick, so the chain paints its own state here */
       /* v6.112 ONE DECISION (all native lanes): the probe is now
          manifest-verified (see verifyStreamList), so its answer is
-         authentic and needs NO second round — the v6.70/v6.81/v6.88
-         empty/unreachable re-probe loops are removed. A resolved
-         dead answer crosses and fails over at once; an unreachable
-         answer fails over at once without crossing. A manual tap
-         ALWAYS runs a fresh verified probe (probeAgain(true) below)
+         authentic — the v6.70/v6.81/v6.88 empty/unreachable re-probe
+         loops are removed. A resolved dead answer crosses and fails
+         over at once; an unreachable answer fails over at once
+         without crossing. v6.113: the auto chain retries an
+         UNREACHABLE answer on the SAME lane only (max 2 fresh
+         re-probes, see probeAgain below) — a slow net must not walk
+         the chain to an embed on one timeout. A manual tap ALWAYS
+         runs a fresh verified probe (probeAgain(true) below)
          and never serves the cached answer, so a retry re-checks
          freshly and confirms the lane is truly unavailable. */
       /* v6.85: probe backstop — a verified probe settles in ~7s
@@ -3261,6 +3319,7 @@ function openPlayer(srvId, manual){
          manual pick disarms it via the curServer check in the .then
          below. Native branch only — embeds never auto-switch. */
       var probeGuard = null;
+      var unreachTries = 0; /* v6.113: unreachable retries for THIS lane visit only — at most 2 fresh re-probes (3 attempts total) in the auto chain, same lane, before moving on. Verified-dead answers never retry. */
       var armProbeGuard = function(){ if (probeGuard) clearTimeout(probeGuard); probeGuard = setTimeout(function(){ probeGuard = null; if (curServer === srvId) { showSpin(false); failoverFrom(srvId, serverName(srvId) + ": no response"); } }, 60000); };
       var probeAgain = function(fresh){
         armProbeGuard();
@@ -3270,13 +3329,20 @@ function openPlayer(srvId, manual){
           maybeAdoptDeferred(srvId, r);
           if (curServer !== srvId) return;
           if (r.ok) { delete LANE_DEAD[srvId]; showSpin(false); playNative(r.streams); return; }
-          /* v6.112 ONE DECISION: no re-probe rounds for any lane.
-             The probe above is manifest-verified, so one answer is
-             the decision. Resolved dead crosses and fails over at
-             once; unreachable fails over at once without crossing
-             (v6.80). A manual re-tap starts a fresh verified probe
+          /* v6.112 ONE DECISION: no re-probe rounds for a verified-
+             dead answer. v6.113: an UNREACHABLE answer is retried on
+             the same lane only (auto chain, max 2 fresh re-probes —
+             see below); a manual re-tap starts a fresh verified probe
              via probeLane(srv, true), never a cached dead answer. */
           if (!r.unreachable) { showSpin(false); crossLane(srvId); failoverFrom(srvId, serverName(srvId) + ": no stream found"); return; }
+          /* v6.113 UNREACHABLE RETRY (auto chain only): a timeout/no
+             answer is not a decision — retry THIS SAME lane fresh,
+             at most twice. Only after all 3 attempts are still
+             unreachable does the chain move on, and the lane stays
+             uncrossed (v6.80). A manual tap is the user's own retry
+             and keeps its single fresh round. */
+          if (!manual && unreachTries < 2) { unreachTries++; setStatus("Retrying " + serverName(srvId) + "…"); probeAgain(true); return; }
+          v113UnreachDone[srvId] = true;
           showSpin(false);
           failoverFrom(srvId, serverName(srvId) + ": no stream found"); /* unmarked: unreachable never crosses (v6.80) */
         });
