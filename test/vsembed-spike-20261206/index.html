@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vsembed spike — own hls.js player, real audio switching (TEST ONLY)</title>
+<style>
+  body { background:#111; color:#eee; font-family:system-ui,sans-serif; margin:16px; }
+  video { width:100%; max-width:900px; background:#000; display:block; }
+  button { margin:4px 4px 4px 0; padding:8px 12px; font-size:15px; }
+  button.sel { outline:3px solid #4da3ff; }
+  #status { margin-top:10px; white-space:pre-wrap; font-family:monospace; font-size:13px; background:#1c1c1c; padding:10px; max-width:900px; }
+  h1 { font-size:20px; } p { max-width:900px; }
+</style>
+</head>
+<body>
+<h1>vsembed spike — TEST ONLY (not the live player)</h1>
+<p>Loads the vsembed multi-rendition HLS master through our own scratch proxy into a plain hls.js player. Press a title, then press Play on the video. Audio buttons come from <code>hls.audioTracks</code> — switching one must change the spoken language without restarting the video.</p>
+<div>
+  <button id="btnSwapped">Swapped (2026)</button>
+  <button id="btnFC">Fight Club (1999)</button>
+</div>
+<video id="v" controls playsinline></video>
+<div id="time">time: — / —</div>
+<h3>Audio tracks</h3>
+<div id="audioBtns">— load a title first —</div>
+<h3>Quality</h3>
+<div id="qBtns">—</div>
+<div id="status">status: idle</div>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script>
+var PROXY = "https://thugtv-spike-proxy.siprasohaib10.workers.dev";
+var MASTERS = {
+  swapped: "https://s2.pureharvesthub.shop/yb5b2etm/play/c0nf/master.txt",
+  fc: "https://s2.pureharvesthub.shop/4rkwcewk/play/vhxs/master.txt"
+};
+var video = document.getElementById("v");
+var statusEl = document.getElementById("status");
+var hls = null;
+function log(m) {
+  statusEl.textContent += "\n" + new Date().toISOString().slice(11, 19) + " " + m;
+}
+function proxied(master) { return PROXY + "/proxy?url=" + encodeURIComponent(master); }
+
+function loadTitle(key, label) {
+  if (hls) { hls.destroy(); hls = null; }
+  document.getElementById("audioBtns").textContent = "— loading —";
+  document.getElementById("qBtns").textContent = "—";
+  statusEl.textContent = "status: loading " + label;
+  if (!window.Hls || !Hls.isSupported()) {
+    log("FATAL: hls.js not supported in this browser");
+    return;
+  }
+  hls = new Hls();
+  hls.loadSource(proxied(MASTERS[key]));
+  hls.attachMedia(video);
+  hls.on(Hls.Events.MANIFEST_PARSED, function () {
+    log("MANIFEST_PARSED levels=" + hls.levels.length + " audioTracks=" + hls.audioTracks.length);
+    renderQuality();
+  });
+  hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, function (e, data) {
+    log("AUDIO_TRACKS_UPDATED count=" + data.audioTracks.length +
+      " [" + data.audioTracks.map(function (t) { return (t.name || "?") + "/" + (t.lang || "?"); }).join(", ") + "]");
+    renderAudio();
+  });
+  hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, function (e, data) {
+    var t = hls.audioTracks[data.id];
+    log("AUDIO_TRACK_SWITCHED id=" + data.id + " name=" + (t && t.name) + " lang=" + (t && t.lang));
+    renderAudio();
+  });
+  hls.on(Hls.Events.AUDIO_TRACK_SWITCHING, function (e, data) {
+    log("AUDIO_TRACK_SWITCHING id=" + data.id);
+  });
+  hls.on(Hls.Events.LEVEL_SWITCHED, function (e, data) {
+    var lv = hls.levels[data.level];
+    log("LEVEL_SWITCHED level=" + data.level + " " + (lv ? lv.width + "x" + lv.height : ""));
+  });
+  hls.on(Hls.Events.ERROR, function (e, data) {
+    log("ERROR type=" + data.type + " details=" + data.details + " fatal=" + data.fatal +
+      (data.url ? " url=" + String(data.url).slice(0, 90) : ""));
+  });
+  log("loadSource via proxy for " + label);
+}
+
+function renderAudio() {
+  var box = document.getElementById("audioBtns");
+  box.textContent = "";
+  if (!hls || !hls.audioTracks.length) { box.textContent = "— no audio tracks exposed (audioTracks=0) —"; return; }
+  hls.audioTracks.forEach(function (t, i) {
+    var b = document.createElement("button");
+    b.textContent = (t.name || ("track " + i)) + " [" + (t.lang || "?") + "]" + (t.default ? " (default)" : "");
+    if (hls.audioTrack === i) b.className = "sel";
+    b.onclick = function () { hls.audioTrack = i; log("user selected audioTrack " + i); };
+    box.appendChild(b);
+  });
+}
+
+function renderQuality() {
+  var box = document.getElementById("qBtns");
+  box.textContent = "";
+  var auto = document.createElement("button");
+  auto.textContent = "Auto";
+  if (hls.autoLevelEnabled) auto.className = "sel";
+  auto.onclick = function () { hls.currentLevel = -1; log("quality: Auto"); renderQuality(); };
+  box.appendChild(auto);
+  hls.levels.forEach(function (lv, i) {
+    var b = document.createElement("button");
+    b.textContent = lv.width + "x" + lv.height + " (" + Math.round(lv.bitrate / 1000) + "k)";
+    if (hls.currentLevel === i) b.className = "sel";
+    b.onclick = function () { hls.currentLevel = i; log("quality: level " + i); renderQuality(); };
+    box.appendChild(b);
+  });
+}
+
+document.getElementById("btnSwapped").onclick = function () { loadTitle("swapped", "Swapped"); };
+document.getElementById("btnFC").onclick = function () { loadTitle("fc", "Fight Club"); };
+video.addEventListener("timeupdate", function () {
+  var d = isFinite(video.duration) ? video.duration.toFixed(1) : "—";
+  document.getElementById("time").textContent = "time: " + video.currentTime.toFixed(1) + " / " + d +
+    " paused=" + video.paused;
+});
+video.addEventListener("playing", function () { log("video event: playing at " + video.currentTime.toFixed(1)); });
+video.addEventListener("waiting", function () { log("video event: waiting (buffering)"); });
+</script>
+</body>
+</html>
