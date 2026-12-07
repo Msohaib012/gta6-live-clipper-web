@@ -47,30 +47,33 @@
     #navFake{display:none}
     #logo{padding-left:0}
   }
-  /* ---- preview bubble: automatic, attached under the bell ---- */
-  #preview{position:absolute;top:calc(100% + 8px);right:0;width:300px;max-width:82vw;background:rgba(12,12,14,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);padding:12px 34px 12px 12px;display:none;z-index:120;text-align:left}
+  /* ---- preview bubble: automatic, attached under the bell ----
+     Green alert surface (site lime): high-visibility, dark text. */
+  #preview{position:absolute;top:calc(100% + 8px);right:0;width:300px;max-width:82vw;background:var(--lime);color:#06130a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);padding:12px 34px 12px 12px;display:none;z-index:120;text-align:left}
   #preview.show{display:block}
   #previewTitle{font-weight:700;font-size:14px;margin-bottom:4px}
-  #previewMsg{font-size:13px;line-height:1.4;color:#d6d6e0;white-space:pre-wrap;word-break:break-word}
-  #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+  #previewMsg{font-size:13px;line-height:1.4;color:#123a1c;white-space:pre-wrap;word-break:break-word}
+  #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:#06130a;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
   #previewX svg{width:14px;height:14px}
-  /* ---- history popup: click-only, anchored under the bell, header -> center, right side ---- */
-  #history{position:fixed;top:76px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 76px);min-height:260px;background:rgba(12,12,14,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
+  /* ---- history popup: click-only, anchored under the bell, header -> center, right side ----
+     Green reading surface: deeper green panel (lime family, darkened for long
+     scrollable lists) with white text. No black/dark-glass background. */
+  #history{position:fixed;top:76px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 76px);min-height:260px;background:#1c7a34;color:#ffffff;border:1px solid rgba(255,255,255,.22);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
   @media(max-width:768px){#history{top:64px;height:calc(50vh - 64px)}}
   #history.open{display:flex}
-  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 8px;border-bottom:1px solid var(--border)}
+  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 8px;border-bottom:1px solid rgba(255,255,255,.22)}
   #historyHead b{font-size:15px}
-  #historyClose{margin-left:auto;width:30px;height:30px}
+  #historyClose{margin-left:auto;width:30px;height:30px;color:#ffffff}
   #historyClose svg{width:15px;height:15px}
   #historyList{overflow-y:auto;padding:6px 12px 12px;flex:1}
-  .notice{border-bottom:1px solid var(--border);padding:12px 2px}
+  .notice{border-bottom:1px solid rgba(255,255,255,.16);padding:12px 2px}
   .notice:last-child{border-bottom:0}
-  .nTime{font-size:12px;color:var(--muted);margin-bottom:4px}
+  .nTime{font-size:12px;color:#c9f7b2;margin-bottom:4px}
   .nHead{font-size:15px;font-weight:700;margin-bottom:4px;word-break:break-word}
-  .nBody{font-size:13.5px;line-height:1.45;color:#d6d6e0;white-space:pre-wrap;word-break:break-word}
+  .nBody{font-size:13.5px;line-height:1.45;color:#eefbe9;white-space:pre-wrap;word-break:break-word}
   .nLink{font-size:13px;margin-top:6px}
-  .nLink a{color:var(--lime)}
-  #historyEmpty{color:var(--muted);font-size:13px;padding:14px 2px}
+  .nLink a{color:#ffffff;text-decoration:underline}
+  #historyEmpty{color:#d9f5c8;font-size:13px;padding:14px 2px}
   /* ---- page body ---- */
   main{padding:96px 16px 40px;max-width:760px;margin:0 auto}
   h1{font-size:20px}
@@ -255,19 +258,22 @@
   document.getElementById('historyClose').addEventListener('click', closeHistory);
   document.getElementById('previewX').addEventListener('click', function(e){
     e.stopPropagation();
-    var list = fresh(notices);
-    if (list.length) {
-      var dism = loadLS(LS_DISM), seen = loadLS(LS_SEEN);
-      if (dism.indexOf(list[0].id) === -1) dism.push(list[0].id);
-      // X also marks the notice read: the red dot clears too.
-      if (seen.indexOf(list[0].id) === -1) seen.push(list[0].id);
-      saveLS(LS_DISM, dism);
-      saveLS(LS_SEEN, seen);
-    }
+    // X clears the preview AND the red dot, full stop: mark ALL currently
+    // fetched notices read, even when several are unread. The dot is driven
+    // by unread count, so it must turn OFF here regardless of how many
+    // notices are unread. History stays reachable via the bell (no dot)
+    // until a NEW notice arrives.
+    var dism = loadLS(LS_DISM), seen = loadLS(LS_SEEN);
+    fresh(notices).forEach(function(n){
+      if (dism.indexOf(n.id) === -1) dism.push(n.id);
+      if (seen.indexOf(n.id) === -1) seen.push(n.id);
+    });
+    saveLS(LS_DISM, dism);
+    saveLS(LS_SEEN, seen);
     preview.classList.remove('show');
     renderBell();
     renderState();
-    log('Preview dismissed with X; notice marked read; red dot cleared. History stays reachable via the bell.');
+    log('Preview dismissed with X; ALL notices marked read; red dot cleared. History stays reachable via the bell.');
   });
   preview.addEventListener('click', function(){ openHistory(); });
   document.getElementById('resetBtn').addEventListener('click', function(){
