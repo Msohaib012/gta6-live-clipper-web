@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.128</title>
+<title>Nova Player — v6.131</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -140,7 +140,12 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    entirely — Vidrift stays as the only one of the three. Menu
    entries, embed-URL branches, sandbox/fallback entries and the
    Vidly-only :not() lift rule are gone; Vidrift's sandbox, lift
-   and playback are untouched, as is every other lane. */
+   and playback are untouched, as is every other lane.
+   v6.131 (his order 20:18 PKT, SCOPED rows only): country flags on
+   Audio rows and Captions/Subtitles rows (same flag helper in both
+   renderers), plus a search input in Captions. No panel, geometry,
+   animation, lane, probe or switching change — v6.128 look/behavior
+   otherwise untouched. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1026,6 +1031,18 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 @media (max-width:767px){#srvPanel{width:min(288px,calc(100vw - 24px));top:92px;max-height:calc(100dvh - 170px)}}
 /* v6.40: portrait phones ONLY — server panel shows all rows, no scroll (his order). Panel size/position untouched; landscape + audio sheet untouched. */
 @media (orientation:portrait) and (max-width:767px){#srvPanel .popScroll{max-height:calc(100dvh - 228px)}}
+/* v6.131: country flags on Audio/Captions rows + caption search (rows only). */
+.subflag{flex:none;width:24px;height:16px;border-radius:3px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}
+.subflag img{width:24px;height:16px;object-fit:cover;display:block;opacity:.8}
+.subflag-code{display:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1;text-transform:uppercase;color:var(--mut)}
+.subflag-noimg .subflag-code{display:inline-flex}
+.subflag-blank{background:transparent}
+.opt:hover .subflag img,.srow:hover .subflag img{opacity:1}
+.opt-l{display:flex;align-items:center;gap:10px;min-width:0}
+.subsearch{padding:2px 2px 10px}
+.subsearch-input{width:100%;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--fg);font-size:14px;line-height:20px;outline:none}
+.subsearch-input::placeholder{color:var(--mut)}
+.subsearch-input:focus{border-color:rgba(255,255,255,.35)}
 </style>
 </head>
 <body>
@@ -1281,7 +1298,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.128"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.131"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -4895,12 +4912,53 @@ function subTracks(){
   });
   return out;
 }
+/* v6.131: caption/audio flags — flagcdn 24x16 image, 2-letter code
+   chip fallback (image blocked/failed, or no country for the language). */
+function subFlagCc(label, lang){
+  var l = (lang || "").toLowerCase().split(/[-_]/)[0];
+  var l3 = { hin:"hi", eng:"en", tam:"ta", tel:"te", mal:"ml", kan:"kn", ben:"bn", mar:"mr", pan:"pa", guj:"gu", urd:"ur", spa:"es", fra:"fr", deu:"de", ger:"de", ita:"it", jpn:"ja", por:"pt", tur:"tr", ces:"cs", cze:"cs", hun:"hu", pol:"pl", ara:"ar", rus:"ru", kor:"ko", zho:"zh", dan:"da", nld:"nl", swe:"sv", nor:"no", nob:"no", nb:"no", fin:"fi", ell:"el", tha:"th", ind:"id", msa:"ms", vie:"vi", ukr:"uk", heb:"he", iw:"he", fas:"fa", hrv:"hr", scr:"hr", ron:"ro", rum:"ro" };
+  if (l3[l]) l = l3[l];
+  var byLang = { en:"gb", hi:"in", ur:"pk", ta:"in", te:"in", ml:"in", kn:"in", mr:"in", pa:"in", gu:"in", bn:"bd", es:"es", fr:"fr", de:"de", ar:"sa", tr:"tr", pt:"pt", it:"it", ja:"jp", ko:"kr", ru:"ru", zh:"cn", cs:"cz", hu:"hu", pl:"pl", da:"dk", nl:"nl", sv:"se", no:"no", fi:"fi", el:"gr", th:"th", id:"id", ms:"my", vi:"vn", fil:"ph", uk:"ua", he:"il", fa:"ir", hr:"hr", ro:"ro" };
+  if (byLang[l]) return { cc: byLang[l], code: l.toUpperCase() };
+  var n = (label || "").toLowerCase();
+  var byName = [["english","gb"],["hindi","in"],["urdu","pk"],["tamil","in"],["telugu","in"],["malayalam","in"],["kannada","in"],["marathi","in"],["punjabi","in"],["gujarati","in"],["bengali","bd"],["bangla","bd"],["spanish","es"],["french","fr"],["german","de"],["arabic","sa"],["turkish","tr"],["portuguese","pt"],["italian","it"],["japanese","jp"],["korean","kr"],["russian","ru"],["chinese","cn"],["czech","cz"],["hungarian","hu"],["polish","pl"],["danish","dk"],["dutch","nl"],["swedish","se"],["norwegian","no"],["finnish","fi"],["greek","gr"],["thai","th"],["indonesian","id"],["malay","my"],["vietnamese","vn"],["filipino","ph"],["ukrainian","ua"],["hebrew","il"],["persian","ir"],["croatian","hr"],["romanian","ro"]];
+  for (var i = 0; i < byName.length; i++) if (n.indexOf(byName[i][0]) !== -1) return { cc: byName[i][1], code: byName[i][1].toUpperCase() };
+  var code = (l || (label || "").replace(/[^a-zA-Z]/g, "").substring(0, 2) || "??").substring(0, 2).toUpperCase();
+  return { cc: null, code: code };
+}
+function subFlagHtml(label, lang){
+  var f = subFlagCc(label, lang);
+  var chip = '<span class="subflag-code">' + f.code + '</span>';
+  if (!f.cc) return '<span class="subflag subflag-noimg">' + chip + '</span>';
+  return '<span class="subflag"><img src="https://flagcdn.com/w40/' + f.cc + '.png" alt="" loading="lazy" onerror="this.style.display=\'none\';var c=this.parentNode.querySelector(\'.subflag-code\');if(c)c.style.display=\'inline-flex\';">' + chip + '</span>';
+}
+function subLblAttr(lb){ return lb.replace(/&/g, "&amp;").replace(/"/g, "&quot;"); }
+/* v6.131: subtitle search — filters rows in place (no re-render, focus
+   kept). The Off row always stays visible. */
+function filterSubRows(container, q){
+  q = (q || "").toLowerCase().trim();
+  var rows = container.querySelectorAll("[data-sub]");
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (r.getAttribute("data-sub") === "-1") { r.style.display = ""; continue; }
+    var t = r.getAttribute("data-lbl") || r.textContent;
+    r.style.display = (!q || t.toLowerCase().indexOf(q) !== -1) ? "" : "none";
+  }
+}
+function bindSubSearch(container){
+  if (!container || container.__subSearchBound) return;
+  container.__subSearchBound = true;
+  container.addEventListener("input", function(e){
+    var t = e.target;
+    if (t && t.classList && t.classList.contains("subsearch-input")) filterSubRows(container, t.value);
+  });
+}
 function renderAudioSheet(){
   var body = $("audioSheetBody");
   var list = audioTracks();
   if (list.length) {
     body.innerHTML = list.map(function(t, i){
-      return '<button class="opt' + (audioSelIdx() === i ? " sel" : "") + '" data-au="' + i + '" style="animation-delay:' + (i * 0.06).toFixed(2) + 's"><span>' + (t.label || ("Audio " + (i + 1))) + "</span>" + (audioSelIdx() === i ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
+      return '<button class="opt' + (audioSelIdx() === i ? " sel" : "") + '" data-au="' + i + '" style="animation-delay:' + (i * 0.06).toFixed(2) + 's"><span class="opt-l">' + subFlagHtml(t.label || "", t.lang || "") + "<span>" + (t.label || ("Audio " + (i + 1))) + "</span></span>" + (audioSelIdx() === i ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
     }).join("");
   } else {
     body.innerHTML = '<p class="popEmpty">No audio languages available.</p>';
@@ -4910,9 +4968,11 @@ function renderSubsSheet(){
   var body = $("subsSheetBody");
   var list = subTracks();
   if (list.length) {
-    var h = '<button class="opt" data-sub="-1" style="animation-delay:0s"><span>Off</span>' + (selectedSubIdx < 0 ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
+    var h = '<div class="subsearch"><input class="subsearch-input" type="search" placeholder="Search subtitles" autocomplete="off" aria-label="Search subtitles"></div>';
+    h += '<button class="opt" data-sub="-1" style="animation-delay:0s"><span class="opt-l"><span class="subflag subflag-blank"></span><span>Off</span></span>' + (selectedSubIdx < 0 ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
     for (var i = 0; i < list.length; i++) {
-      h += '<button class="opt' + (selectedSubIdx === i ? " sel" : "") + '" data-sub="' + i + '" style="animation-delay:' + ((i + 1) * 0.06).toFixed(2) + 's"><span>' + (list[i].label || ("Subtitle " + (i + 1))) + "</span>" + (selectedSubIdx === i ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
+      var lb = list[i].label || ("Subtitle " + (i + 1));
+      h += '<button class="opt' + (selectedSubIdx === i ? " sel" : "") + '" data-sub="' + i + '" data-lbl="' + subLblAttr(lb) + '" style="animation-delay:' + ((i + 1) * 0.06).toFixed(2) + 's"><span class="opt-l">' + subFlagHtml(lb, list[i].lang) + "<span>" + lb + "</span></span>" + (selectedSubIdx === i ? '<span>' + ckSvg() + '</span>' : "") + "</button>";
     }
     body.innerHTML = h;
   } else {
@@ -4932,6 +4992,7 @@ $("subsSheetBody").addEventListener("click", function(e){
   selectSub(parseInt(b.getAttribute("data-sub"), 10));
   closePops();
 });
+bindSubSearch($("subsSheetBody"));
 function selectSub(idx){
   selectedSubIdx = idx;
   var list = subTracks();
@@ -5187,13 +5248,15 @@ function buildSettingsHtml(forPop){
   } else if (setView === "audio") {
     var al = audioTracks();
     html = al.length ? al.map(function(t, i){
-      return '<button class="srow" data-au="' + i + '" style="animation-delay:' + (i * 0.06).toFixed(2) + 's"><span class="ic">' + ico(ICONS.audio) + '</span><span class="lb">' + (t.label || ("Audio " + (i + 1))) + "</span>" + (audioSelIdx() === i ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
+      return '<button class="srow" data-au="' + i + '" style="animation-delay:' + (i * 0.06).toFixed(2) + 's"><span class="ic">' + ico(ICONS.audio) + '</span>' + subFlagHtml(t.label || "", t.lang || "") + '<span class="lb">' + (t.label || ("Audio " + (i + 1))) + "</span>" + (audioSelIdx() === i ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
     }).join("") : '<p class="cardnote">This stream has no audio languages.</p>';
   } else if (setView === "subs") {
     var sl = subTracks();
-    var hs = '<button class="srow" data-sub="-1"><span class="ic">' + ico(ICONS.subs) + '</span><span class="lb">Off</span>' + (selectedSubIdx < 0 ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
+    var hs = '<div class="subsearch"><input class="subsearch-input" type="search" placeholder="Search subtitles" autocomplete="off" aria-label="Search subtitles"></div>';
+    hs += '<button class="srow" data-sub="-1"><span class="subflag subflag-blank"></span><span class="lb">Off</span>' + (selectedSubIdx < 0 ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
     for (var i = 0; i < sl.length; i++) {
-      hs += '<button class="srow" data-sub="' + i + '" style="animation-delay:' + ((i + 1) * 0.06).toFixed(2) + 's"><span class="ic">' + ico(ICONS.subs) + '</span><span class="lb">' + (sl[i].label || ("Subtitle " + (i + 1))) + "</span>" + (selectedSubIdx === i ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
+      var slb = sl[i].label || ("Subtitle " + (i + 1));
+      hs += '<button class="srow" data-sub="' + i + '" data-lbl="' + subLblAttr(slb) + '" style="animation-delay:' + ((i + 1) * 0.06).toFixed(2) + 's">' + subFlagHtml(slb, sl[i].lang) + '<span class="lb">' + slb + "</span>" + (selectedSubIdx === i ? '<span class="vl">' + ckSvg() + '</span>' : "") + "</button>";
     }
     html = sl.length ? hs : '<p class="cardnote">This stream has no subtitle tracks.</p>';
   } else if (setView === "aspect") {
@@ -5273,6 +5336,8 @@ function onSettingsClick(e){
 }
 $("setBody").addEventListener("click", onSettingsClick);
 $("setPopBody").addEventListener("click", onSettingsClick);
+bindSubSearch($("setBody"));
+bindSubSearch($("setPopBody"));
 $("setBack").addEventListener("click", function(){ setView = "main"; renderSettings(); });
 $("btnSet").addEventListener("click", function(){ setView = "main"; openSec = null; renderSettings(); openDrawer("settings"); });
 $("btnCloseSet").addEventListener("click", closeDrawers); $("btnCloseSetFoot").addEventListener("click", closeDrawers);
