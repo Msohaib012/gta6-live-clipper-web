@@ -136,18 +136,9 @@
 
 <main>
   <h1>Notices bell — SPIKE (test only, not the live site)</h1>
-  <p class="hint">Design: bell in the header. New broadcast &rarr; red dot + small preview bubble under the bell, <b>automatically</b>, with an X. The X clears the preview <b>and</b> the red dot; history stays reachable via the bell. History popup opens <b>only</b> on a bell click, anchored under the bell, header to center, right side. History shows relative time, then heading, then body, newest first, scrollable, last 30 days only (server + client filter).</p>
-
-  <div class="card">
-    <h2 style="font-size:16px;margin:0 0 4px">Try the notification flow again</h2>
-    <p class="hint">Once you dismiss a notice (X or bell), it stays hidden until a NEW notice arrives — that is the design, and opening a fresh link does not reset it (the read state lives in this browser). Use Reset to see the current notices again, or send a test notice and watch a new one arrive on its own, no reload needed.</p>
-    <button class="primary" id="resetBtn">Reset demo state (show notifications again)</button>
-    <button class="primary" id="testNoticeBtn" style="margin-left:8px">Send a test notice</button>
-  </div>
 
   <div class="card">
     <h2 style="font-size:16px;margin:0 0 4px">Admin composer (DEMO gate)</h2>
-    <p class="hint">Demo-only password, shown here on purpose for the spike: <code>demo123</code>. Wrong password must be rejected. This composer is NOT wired to any real admin gate or secret.</p>
     <label for="fTitle">Heading</label>
     <input id="fTitle" maxlength="120" placeholder="e.g. New movie added">
     <label for="fMsg">Message body</label>
@@ -236,8 +227,7 @@
       + ' | preview: ' + (preview.classList.contains('show') ? 'SHOWN' : 'hidden')
       + ' | history popup: ' + (popupOpen ? 'OPEN' : 'closed')
       + ' | seen ids: ' + JSON.stringify(seen)
-      + ' | dismissed preview ids: ' + JSON.stringify(dism)
-      + (fresh(notices).length && unread === 0 ? ' — All read: the dot + preview return automatically when a NEW notice arrives.' : '');
+      + ' | dismissed preview ids: ' + JSON.stringify(dism);
   }
   function renderBell(){
     var seen = loadLS(LS_SEEN);
@@ -328,13 +318,6 @@
     log('Preview dismissed with X; ALL notices marked read; red dot cleared. History stays reachable via the bell.');
   });
   preview.addEventListener('click', function(){ openHistory(); });
-  document.getElementById('resetBtn').addEventListener('click', function(){
-    localStorage.removeItem(LS_SEEN);
-    localStorage.removeItem(LS_DISM);
-    log('Local demo state cleared (seen + dismissed). Refetching…');
-    fetchNotices();
-  });
-
   function fetchNotices(){
     return fetch(API + '/api/notices', { cache: 'no-store' })
       .then(function(r){
@@ -351,30 +334,6 @@
         renderState();
       });
   }
-  document.getElementById('testNoticeBtn').addEventListener('click', function(){
-    // One-tap arrival check: publishes a clearly-named test notice, then the
-    // page's own refetch shows the dot + preview without any reload.
-    var when = new Date().toLocaleTimeString();
-    log('POST test notice …');
-    fetch(API + '/api/notices', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: 'demo123', title: 'Spike test notice', message: 'Test notice sent at ' + when + ' to check the dot + preview arrival.' })
-    })
-    .then(function(r){
-      log('POST /api/notices -> HTTP ' + r.status);
-      return r.json().then(function(d){ return { status: r.status, body: d }; });
-    })
-    .then(function(res){
-      if (res.status === 200) {
-        log('Test notice published, id=' + res.body.notice.id + '. Refetching…');
-        fetchNotices();
-      } else {
-        log('Test notice REJECTED: ' + JSON.stringify(res.body));
-      }
-    })
-    .catch(function(err){ log('Test notice FAILED: ' + err.message); });
-  });
   document.getElementById('publishBtn').addEventListener('click', function(){
     var title = document.getElementById('fTitle').value.trim();
     var message = document.getElementById('fMsg').value.trim();
@@ -405,7 +364,6 @@
   });
 
   log('Spike loaded. Backend: ' + API + ' (Worker + KV, scratch, demo password demo123).');
-  log('Rules: preview auto-shows once per notice; X on the preview clears the dot too; history popup opens ONLY on bell click; 30-day retention (server + client).');
   fetchNotices();
   setInterval(function(){ fetchNotices(); tickTimes(); }, 15000);
   document.addEventListener('visibilitychange', function(){

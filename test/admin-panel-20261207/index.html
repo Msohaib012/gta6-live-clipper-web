@@ -98,7 +98,6 @@
   .sViews b{color:var(--text);font-size:15px}
   .sMeta .spacer{flex:1}
   .empty{color:var(--muted);font-size:13.5px;line-height:1.5;text-align:center;padding:20px 10px}
-  .footnote{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:6px}
   .topbar{display:flex;align-items:center;gap:10px;margin-bottom:4px}
   .topbar .spacer{flex:1}
   @media(max-width:768px){
@@ -148,12 +147,11 @@
 </aside>
 
 <main>
-  <!-- Login gate (DEMO ONLY — see the note on the card). -->
+  <!-- Login gate (DEMO ONLY). -->
   <div id="loginWrap">
     <div class="card" id="loginCard">
       <h2>Admin login</h2>
-      <p class="hint">DEMO login for this prototype only — the gate is checked in this page, and the demo username + password are printed here on purpose. The real username + password will be supplied later, and live wiring will check them on the server.</p>
-      <p class="hint">Demo username: <code>admin</code><br>Demo password: <code>demo123</code></p>
+      <p class="hint">Demo username: <code>admin</code> · Demo password: <code>demo123</code></p>
       <label for="loginUser">Username</label>
       <input id="loginUser" autocomplete="username" placeholder="Username">
       <label for="loginPass">Password</label>
@@ -170,7 +168,6 @@
       <span class="spacer"></span>
       <button class="ghost" id="logoutBtn">Log out</button>
     </div>
-    <p class="hint">Send a broadcast to every visitor on the site. It appears as a popup under the bell, automatically, with no click needed. The bell in the header above mirrors exactly what visitors see.</p>
 
     <div class="card">
       <h2>Send notification</h2>
@@ -186,9 +183,7 @@
 
     <div class="card" id="sent">
       <div class="sent-head"><h2>Sent notifications</h2><span class="count" id="sentCount"></span></div>
-      <p class="hint">Newest first. Views are shown here only — visitors never see view counts. Deleting removes a notice from history and stops it showing as a popup from the next refresh.</p>
       <div id="sentList"></div>
-      <p class="footnote">Views count the browsers the popup was shown to — one per browser per notice. It is a plain number only; no visitor identities, locations, or names are collected.</p>
     </div>
   </div>
 </main>
@@ -357,7 +352,7 @@
     var list = fresh(notices);
     sentCount.textContent = list.length ? list.length + (list.length === 1 ? ' notice' : ' notices') : '';
     if (!list.length) {
-      sentList.innerHTML = '<div class="empty">No notices sent yet. Send your first notification above.</div>';
+      sentList.innerHTML = '<div class="empty">No notices sent yet.</div>';
       return;
     }
     sentList.innerHTML = list.map(function(n){
@@ -444,7 +439,7 @@
           notices = notices.filter(function(n){ return n.id !== id; });
           renderList();
           renderMirrorAll();
-          sendStatus.textContent = 'Deleted — removed from history and will stop showing as a popup.';
+          sendStatus.textContent = 'Deleted.';
           sendStatus.className = 'status ok';
         } else {
           btn.disabled = false;
