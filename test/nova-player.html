@@ -153,8 +153,9 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    v6.133 (his phone proof 20:46 PKT, slow net): flags are now INLINE
    SVGs (zero network requests, no empty boxes while loading; es/hr/sa/pt
    use the instant code chip — their full-detail SVGs are 10KB-153KB each)
-   and the launcher logo is capped w300 with the text title shown FIRST
-   until the logo actually loads. Nothing else changed. */
+   and the launcher logo is capped w300 (was w500/uncapped original) so the
+   logo file itself arrives faster; logo/title behavior unchanged.
+   Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1477,14 +1478,12 @@ function paintLogo(){
   var li = $("logoImg"); if (!li) return;
   if (META.logo) {
     var logoUrl = capLogoUrl(META.logo);
-    var lt = $("lauTitle");
-    if (lt) { lt.textContent = META.title; lt.classList.remove("hidden"); }
+    if (li.getAttribute("src") !== logoUrl) { li.src = logoUrl; li.alt = META.title || ""; }
+    li.classList.remove("hidden");
+    var lt = $("lauTitle"); if (lt) lt.classList.add("hidden");
     if (!li._logoBound) { li._logoBound = true;
-      li.addEventListener("load", function(){ li.classList.remove("hidden"); var t = $("lauTitle"); if (t) t.classList.add("hidden"); });
       li.addEventListener("error", function(){ li.classList.add("hidden"); var t = $("lauTitle"); if (t) { t.textContent = META.title; t.classList.remove("hidden"); } });
     }
-    if (li.getAttribute("src") !== logoUrl) { li.src = logoUrl; li.alt = META.title || ""; li.classList.add("hidden"); }
-    if (li.complete && li.naturalWidth > 0) { li.classList.remove("hidden"); if (lt) lt.classList.add("hidden"); }
   } else {
     li.classList.add("hidden"); li.removeAttribute("src");
     var lt2 = $("lauTitle"); if (lt2) { if (META_HAS_DEMO || logoDone || metaDone || META_HOST_TITLE) { lt2.textContent = META.title; lt2.classList.remove("hidden"); } else { lt2.classList.add("hidden"); } }
@@ -2262,16 +2261,14 @@ if (META.bg) {
 } else {
   $("lauCenter").classList.add("in");
 }
-/* Logo attempted immediately; text title shows first and is replaced
-   only when the logo actually loads (v6.133 title-first). */
+/* Logo attempted immediately; text title only as the error fallback. */
 if (META.logo) {
   var li = $("logoImg");
-  $("lauTitle").textContent = META.title; $("lauTitle").classList.remove("hidden");
-  li.classList.add("hidden");
+  li.src = capLogoUrl(META.logo); li.alt = META.title;
+  li.classList.remove("hidden"); $("lauTitle").classList.add("hidden");
   li.addEventListener("load", function(){ li.classList.remove("hidden"); $("lauTitle").classList.add("hidden"); });
   li.addEventListener("error", function(){ li.classList.add("hidden"); $("lauTitle").textContent = META.title; $("lauTitle").classList.remove("hidden"); });
-  li.src = capLogoUrl(META.logo); li.alt = META.title;
-  if (li.complete && li.naturalWidth > 0) { li.classList.remove("hidden"); $("lauTitle").classList.add("hidden"); }
+  $("lauTitle").textContent = META.title;
 } else {
   $("lauTitle").textContent = META.title;
 }
