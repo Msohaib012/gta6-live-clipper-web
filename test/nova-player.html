@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.121</title>
+<title>Nova Player — v6.122</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -12,7 +12,7 @@
 <script>!function(){try{var q=new URLSearchParams(location.search);var ty=q.get("type")==="tv"?"tv":"movie";var id=parseInt(q.get("tmdb")||(ty==="tv"?"66732":"969681"),10)||969681;var b=((id%100)+100)%100;var u1="https://cdn.jsdelivr.net/gh/Msohaib012/gta6-live-clipper-web@main/test/seo-logos/"+b+".json";var u2="https://raw.githubusercontent.com/Msohaib012/gta6-live-clipper-web/main/test/seo-logos/"+b+".json";function get(u){return fetch(u).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}window.__logoBucketP=Promise.race([get(u1),get(u2)]).then(function(j){if(j)window.__logoBucketData=j;return j;}).catch(function(){return null;});}catch(e){}}();</script>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono&family=Lexend+Deca:wght@500&family=Lexend:wght@400&family=Permanent+Marker&family=Audiowide&family=Inter:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono&family=Lexend+Deca:wght@500&family=Lexend:wght@400&family=Permanent+Marker&family=Audiowide&family=Inter:wght@800&display=swap" rel="stylesheet"></noscript>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 <style>
 /* ===== theme (Vidstuck dark values, Tailwind v4) ===== */
 :root{
@@ -39,22 +39,27 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
 #vw:fullscreen{background:#000}
 #vw:fullscreen video{width:100%;height:100%}
 #vid,#frm{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
-/* v6.121 (TEST player only): Nxsha box TOP-ALIGNED + fullscreen
-   fallback — supersedes the v6.120 centering (see the v6.120 comment
-   block for history). His phone screenshot of v6.120 on 277222 S1E1
-   showed the centered box floating mid-screen with big black gaps
-   above and below. The box now sits at the top of the #vw frame area
-   (top:0/left:0/width:100%/aspect-ratio 16/9, transform:none) — a
-   normal 16/9 video at the top of a portrait screen, black space only
-   below. #topbar is an absolute overlay (transparent on embed lanes),
-   so top:0 is the same anchor every other embed lane uses at inset:0.
-   Specificity (1,1,0) beats #frm (1,0,0); every inset side is set
-   explicitly so inset:0 above cannot leak through. transform:none
-   also removes the transform that sat ON the iframe itself in v6.120
-   (see fullscreen note below).
+/* v6.122 (TEST player only): Nxsha geometry REPLACED — the v6.121
+   top-aligned 16/9 box is REMOVED (his phone verdict on Swapped:
+   "header me Nxsha laga diya" — he wants the frame like every OTHER
+   player: full 9:16 portrait area, video band centered, WITH the
+   bottom bar). The bar hides under @media (orientation:portrait) and
+   (max-width:639px), so the iframe's LAYOUT width must exceed 639px
+   while it visually fits the phone: wide-viewport + CSS scale
+   (Geometry B from the v6.120 spike, which showed the bar in cloud).
+   JS sizing in fitNxshaScale() (see playEmbed): layout width 700px,
+   scale = containerWidth/700, transform-origin 0 0, layout height =
+   containerHeight/scale, so the scaled box exactly fills #vw and the
+   Nxsha band (aspect-video, centered in the iframe viewport) lands
+   centered in the portrait area with its bar at the band's bottom.
+   E.g. 412x900 phone: scale 0.589, layout 700x1529, band 412x232
+   centered at y=334, bar ~31px tall on screen. Recomputed on
+   resize/orientationchange/visualViewport resize; removed when the
+   lane is left. Nxsha-only: every other embed keeps inset:0
+   full-bleed, sandbox/lang=en/server order untouched.
    FULLSCREEN root cause (inspected, not guessed): the iframe ALREADY
    carried allowfullscreen + allow="autoplay; fullscreen;
-   encrypted-media; picture-in-picture" (line 891, UNCHANGED — the
+   encrypted-media; picture-in-picture" (UNCHANGED — the
    sandbox value is unchanged too, no allow-modals added), and NO
    ancestor of #frm has a transform/filter (checked: #vw and body;
    transforms live only on sibling overlays like #topbar.hide /
@@ -67,7 +72,7 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    #vw.requestFullscreen, landscape lock on change) is the one
    control left visible in #botblock; it fullscreens the whole frame
    container, box included. */
-#frm.nxsha-box{top:0;left:0;right:auto;bottom:auto;width:100%;height:auto;aspect-ratio:16/9;transform:none}
+#frm.nxsha-scale{transform-origin:0 0}
 #vw.nxsha-fs #botblock > :not(#ctlRow){display:none !important}
 #vw.nxsha-fs #ctlRow > :not(#btnFs){display:none !important}
 #vw.nxsha-fs #ctlRow{justify-content:flex-end}
@@ -211,7 +216,10 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    are only a proxy — bar visibility on a portrait phone is his phone
    verdict. Bar check must be AFTER the manual play tap (Dec 7 cloud
    check: Nxsha shows "Unable to play media" at 00:00 until that tap).
-   v6.119 comment below is history. */
+   v6.122: Geometry B WAS applied, at 700px layout width (not
+   1280px) with JS scale sizing — see the #frm.nxsha-scale comment;
+   the v6.120 centered box and v6.121 top-aligned box are both
+   removed. v6.119 comment below is history. */
 /* v6.119 (TEST player only): Nxsha embed lane added LAST (after
    Vidly). Movie pattern proven verbatim from the Dec 6 landscape-box
    spike source (raw.githubusercontent.com, fetched 2026-12-07):
@@ -1165,7 +1173,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.121"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.122"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1403,7 +1411,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.122: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -2734,7 +2742,7 @@ function applyLaneChrome(){
   $("vw").classList.toggle("embed", emb);
   /* v6.121: Nxsha-only fullscreen fallback — .nxsha-fs leaves Nova's
      existing #btnFs as the sole visible botblock control (see the
-     CSS note above #frm.nxsha-box). Every other lane is untouched. */
+     CSS note above #frm.nxsha-scale). Every other lane is untouched. */
   $("vw").classList.toggle("nxsha-fs", emb && curServer === "nxsha");
   if (emb) {
     $("botblock").classList.toggle("hidden", curServer !== "nxsha");
@@ -3101,6 +3109,36 @@ var hlsWaitSeq = 0, hlsWaitN = 0;
    1.x loader API. Embed lanes keep their own UI: no language UI
    is added on them, and nothing here touches the Nxsha geometry,
    server order, sandbox values, or subtitle behaviour. ============ */
+/* ============ v6.122 (TEST player only): audio-switch systemic fix
+   + Nxsha scale geometry. His phone report: "Audio switch still not
+   working" + "Sab par same" (ALL titles/servers) — a SHARED-path
+   failure, not per-title. Audit findings, all with file evidence:
+   (1) hls.js DRIFT: the page loaded floating hls.js@1, which now
+   serves 1.7.4 — the v6.121 comment claiming 1.5.13 was wrong.
+   The PID filter was spike-proven ONLY on pinned 1.5.13. PINNED:
+   script src is now hls.js@1.5.13/dist/hls.min.js (verified
+   413,181 B; loader architecture identical, no 1.7-only API used).
+   (2) MUXED SWITCH MECHANISM: v6.121 stopLoad/startLoad left
+   already-buffered fragments playing the OLD audio PID (up to
+   30s of buffer) and wedged at 0:12 in the cloud check. v6.122
+   destroys the Hls instance and reloads the SAME URL at the saved
+   position with LANG_FILTER preset — first new fragments are
+   already filtered; captions restored via wantedSub. Distinct-URL
+   switching is unchanged (same reload path, different URL).
+   (3) PMT-PROBE DEAD CODE: audioTracks() returned early whenever
+   any labelled stream existed, discarding probed languages — a
+   single-label lane never showed its file's dubs. Probed PMT
+   languages now WIN the menu. The probe also retries each leg
+   through the ThugTV proxy (direct media hosts fail CORS) and
+   records a visible failure note in Settings + console instead of
+   failing silently. (4) Subtitles "Audio" row: diagnosed genuine
+   subtitle track mislabelled by prettyLang's fallback — relabelled
+   from its language code. (5) NXSHA GEOMETRY: top-align REMOVED
+   (his verdict: "header me Nxsha laga diya"); scale geometry
+   (700px layout + CSS scale, see the #frm.nxsha-scale comment)
+   fills the portrait area like every other player, band centered,
+   bar visible. Fullscreen fallback + server order + sandbox
+   untouched. ============ */
 var LANG3 = { en:"eng", hi:"hin", ur:"urd", ta:"tam", te:"tel", ml:"mal", kn:"kan", bn:"ben", mr:"mar", pa:"pan", gu:"guj", es:"spa", fr:"fra", de:"deu", it:"ita", ja:"jpn", pt:"por", tr:"tur", cs:"ces", hu:"hun", pl:"pol", ar:"ara", ru:"rus", ko:"kor", zh:"zho", da:"dan", nl:"nld", sv:"swe", no:"nor", fi:"fin", el:"ell", th:"tha", id:"ind", ms:"msa", vi:"vie", fil:"fil", uk:"ukr", he:"heb", fa:"fas", hr:"hrv", ro:"ron" };
 function langCode3(labelOrLang){
   var c = canonLang(labelOrLang);
@@ -3299,36 +3337,49 @@ function computeLangInfo(srvId, streams, pickIdx){
   }
   return info;
 }
-/* Fetch a manifest, take its first segment URI, and read only the
-   first ~75KB of that segment (PAT/PMT live at the head). Reader is
-   cancelled early: no full segment is downloaded. Silent on any
-   failure — the caller keeps the single-language UI. */
+/* v6.122: fetch a manifest, take its first segment URI, and read only
+   the first ~75KB of that segment (PAT/PMT live at the head). Reader
+   is cancelled early: no full segment is downloaded. v6.121 fetched
+   the manifest/segment DIRECT only — direct media hosts without an
+   ACAO header fail CORS from the page origin, so the probe died
+   silently on exactly the lanes that needed it (single-label files).
+   v6.122 retries each leg through the ThugTV proxy leg (the same
+   leg playback uses), resolving relative segment URIs against the
+   ORIGINAL manifest URL. Still silent at the network level — the
+   caller (maybeProbePmt) now records a visible note on failure. */
+var LANG_PROBE_NOTE = "";
 function fetchFirstSegmentBytes(manifestUrl, done){
-  var ctl = null; try { ctl = new AbortController(); } catch (e) {}
   var settled = false;
-  var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch (e) {} fin(null); }, 6000);
-  function fin(v){ if (settled) return; settled = true; clearTimeout(to); done(v); }
-  fetch(manifestUrl, ctl ? { signal: ctl.signal, credentials: "omit" } : undefined).then(function(r){
-    if (!r.ok) throw new Error("http " + r.status);
-    return r.text();
-  }).then(function(txt){
-    var lines = String(txt || "").split(/\r?\n/);
-    var seg = null;
-    for (var i = 0; i < lines.length; i++) { var ln = lines[i].trim(); if (ln && ln.charAt(0) !== "#") { seg = ln; break; } }
-    if (!seg) { fin(null); return; }
-    var segUrl = seg;
-    try { segUrl = new URL(seg, manifestUrl).href; } catch (e) {}
-    var ctl2 = null; try { ctl2 = new AbortController(); } catch (e) {}
-    var to2 = setTimeout(function(){ try { if (ctl2) ctl2.abort(); } catch (e) {} fin(null); }, 6000);
-    var chunks = [], total = 0, LIMIT = 188 * 400;
-    fetch(segUrl, ctl2 ? { signal: ctl2.signal, credentials: "omit" } : undefined).then(function(r2){
-      if (!r2.ok) throw new Error("http " + r2.status);
-      var reader = r2.body.getReader();
+  function fin(v){ if (settled) return; settled = true; done(v); }
+  function proxyLeg(u){
+    try {
+      if (typeof THUGTV_PROXY === "string" && THUGTV_PROXY && u.indexOf("/proxy?url=") < 0 && u.indexOf("?url=") < 0)
+        return THUGTV_PROXY + "/proxy?url=" + encodeURIComponent(u);
+    } catch (e) {}
+    return null;
+  }
+  function getText(url, ms, cb){
+    var ctl = null; try { ctl = new AbortController(); } catch (e) {}
+    var over = false;
+    var to = setTimeout(function(){ over = true; try { if (ctl) ctl.abort(); } catch (e) {} cb(null); }, ms);
+    fetch(url, ctl ? { signal: ctl.signal, credentials: "omit" } : undefined).then(function(r){
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.text();
+    }).then(function(t){ if (!over) { clearTimeout(to); cb(t); } }).catch(function(){ if (!over) { clearTimeout(to); cb(null); } });
+  }
+  function getBytes(url, ms, cb){
+    var ctl = null; try { ctl = new AbortController(); } catch (e) {}
+    var over = false;
+    var to = setTimeout(function(){ over = true; try { if (ctl) ctl.abort(); } catch (e) {} cb(null); }, ms);
+    fetch(url, ctl ? { signal: ctl.signal, credentials: "omit" } : undefined).then(function(r){
+      if (!r.ok) throw new Error("http " + r.status);
+      var reader = r.body.getReader();
+      var chunks = [], total = 0, LIMIT = 188 * 400;
       function finishBytes(){
-        clearTimeout(to2);
+        if (over) return; over = true; clearTimeout(to);
         var out = new Uint8Array(total), o = 0;
         chunks.forEach(function(c){ out.set(c, o); o += c.length; });
-        fin(out);
+        cb(out);
       }
       function pump(){
         reader.read().then(function(res){
@@ -3336,11 +3387,35 @@ function fetchFirstSegmentBytes(manifestUrl, done){
           if (res.value) { chunks.push(res.value); total += res.value.length; }
           if (total >= LIMIT) { try { reader.cancel(); } catch (e) {} finishBytes(); return; }
           pump();
-        }).catch(function(){ clearTimeout(to2); fin(null); });
+        }).catch(function(){ if (!over) { over = true; clearTimeout(to); cb(null); } });
       }
       pump();
-    }).catch(function(){ clearTimeout(to2); fin(null); });
-  }).catch(function(){ fin(null); });
+    }).catch(function(){ if (!over) { over = true; clearTimeout(to); cb(null); } });
+  }
+  function trySegment(urls, i){
+    if (i >= urls.length || !urls[i]) { fin(null); return; }
+    getBytes(urls[i], 6000, function(bytes){ if (bytes) fin(bytes); else trySegment(urls, i + 1); });
+  }
+  function tryManifest(urls, i){
+    if (i >= urls.length) { fin(null); return; }
+    getText(urls[i], 6000, function(txt){
+      if (txt == null) { tryManifest(urls, i + 1); return; }
+      var lines = String(txt || "").split(/\r?\n/);
+      var seg = null;
+      for (var k = 0; k < lines.length; k++) { var ln = lines[k].trim(); if (ln && ln.charAt(0) !== "#") { seg = ln; break; } }
+      if (!seg) { fin(null); return; }
+      var segUrl = seg;
+      try { segUrl = new URL(seg, manifestUrl).href; } catch (e) {}
+      var sUrls = [segUrl];
+      var sp = proxyLeg(segUrl);
+      if (sp) sUrls.push(sp);
+      trySegment(sUrls, 0);
+    });
+  }
+  var mUrls = [manifestUrl];
+  var mp = proxyLeg(manifestUrl);
+  if (mp) mUrls.push(mp);
+  tryManifest(mUrls, 0);
 }
 function probePmtLangs(srvId, stream, done){
   if (!stream || !stream.url) { done([]); return; }
@@ -3380,15 +3455,21 @@ function maybeProbePmt(srvId){
     probePmtLangs(srvId, st, function(langs){
       LANG_PROBE_BUSY[info.key] = false;
       info.probed = true;
+      /* v6.122: visible probe outcome — console + a one-line Settings
+         note on failure, instead of the silent single row. */
+      try { if (window.console && console.log) console.log("[nova-lang] PMT probe " + srvId + ": " + (langs ? langs.length : 0) + " language(s)"); } catch (e) {}
       if (langs && langs.length >= 2) {
         info.pmtLangs = langs;
         info.mode = "muxed";
+        LANG_PROBE_NOTE = "";
         var have = false, k;
         for (k = 0; k < langs.length; k++) if (langs[k].code === LANG_FILTER.selectedLang) have = true;
         if (!have) LANG_FILTER.selectedLang = langs[0].code;
-        try { refreshSettingsIfOpen(); } catch (e) {}
-        try { if (openPopId === "audioSheet") renderAudioSheet(); } catch (e) {}
+      } else {
+        LANG_PROBE_NOTE = "Audio probe could not read this file — only the listed languages are shown.";
       }
+      try { refreshSettingsIfOpen(); } catch (e) {}
+      try { if (openPopId === "audioSheet") renderAudioSheet(); } catch (e) {}
     });
   } catch (e) {}
 }
@@ -3636,6 +3717,42 @@ function playNative(streams){
   playPickedStream(pick, resumePos, true); /* v6.111: resumePos is NOT consumed here — the seek is async (MANIFEST_PARSED/loadedmetadata/first 'playing'); clearing it now loses the position if this stream dies before playing. applyResumeSeek clears it only when playback is confirmed at the target; episode/launcher/embed resets clear it. */
   applyLaneChrome();
 }
+/* v6.122: Nxsha scale geometry — wide layout viewport + CSS scale so
+   Nxsha's portrait:max-sm:hidden bar rule cannot fire (layout width
+   700 > 639) while the frame visually fills #vw like every other
+   embed. Sizing is JS (no fragile CSS calc): scale =
+   containerWidth/700, layout height = containerHeight/scale. */
+var NXSHA_LAYOUT_W = 700;
+function fitNxshaScale(){
+  try {
+    if (!frame.classList.contains("nxsha-scale")) return;
+    var vwEl = $("vw"), cw = vwEl.clientWidth, ch = vwEl.clientHeight;
+    if (!cw || !ch) return;
+    var s = cw / NXSHA_LAYOUT_W;
+    frame.style.width = NXSHA_LAYOUT_W + "px";
+    frame.style.height = (ch / s) + "px";
+    frame.style.transform = "scale(" + s + ")";
+  } catch (e) {}
+}
+function armNxshaScale(){
+  try {
+    window.removeEventListener("resize", fitNxshaScale);
+    window.removeEventListener("orientationchange", fitNxshaScale);
+    if (window.visualViewport) window.visualViewport.removeEventListener("resize", fitNxshaScale);
+    window.addEventListener("resize", fitNxshaScale);
+    window.addEventListener("orientationchange", fitNxshaScale);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", fitNxshaScale);
+    fitNxshaScale();
+  } catch (e) {}
+}
+function disarmNxshaScale(){
+  try {
+    window.removeEventListener("resize", fitNxshaScale);
+    window.removeEventListener("orientationchange", fitNxshaScale);
+    if (window.visualViewport) window.visualViewport.removeEventListener("resize", fitNxshaScale);
+  } catch (e) {}
+  frame.style.width = ""; frame.style.height = ""; frame.style.transform = "";
+}
 function playEmbed(srv){
   chainActive = false; /* an embed is showing — the chain resolved; its watchdog re-arms it on failure */
   resumePos = 0; failoverToast = false; resumeArmed = false; resumeTarget = 0; /* v6.110: an embed cannot resume a position (cross-origin) and its playback is unobservable — no stale resume, no later toast for this chain; v6.111: the armed seek dies with it too */
@@ -3652,11 +3769,14 @@ function playEmbed(srv){
   if (srv === "hindi") frame.setAttribute("sandbox", "allow-same-origin allow-scripts allow-presentation allow-forms");
   else if (srv === "nxsha") frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
   else frame.removeAttribute("sandbox");
-  /* v6.120: landscape-box geometry on the Nxsha lane only; every other
-     embed keeps full-bleed. Toggling here is enough — every embed entry
-     passes through playEmbed, and the class is invisible while the
-     frame is hidden on native lanes. */
-  frame.classList.toggle("nxsha-box", srv === "nxsha");
+  /* v6.122: scale geometry on the Nxsha lane only (replaces the
+     v6.120 centered box and the v6.121 top-aligned box — both
+     rejected on his phone); every other embed keeps full-bleed.
+     Toggling here is enough — every embed entry passes through
+     playEmbed, and the class is invisible while the frame is hidden
+     on native lanes. */
+  frame.classList.toggle("nxsha-scale", srv === "nxsha");
+  if (srv === "nxsha") armNxshaScale(); else disarmNxshaScale();
   /* v6.5 (Item 6): never show our spinner over an embed — a spinner left
      visible by a previous native lane would spin forever above the
      embed's own player. */
@@ -3669,6 +3789,7 @@ function playEmbed(srv){
 frame.addEventListener("load", function(){
   var src = frame._curUrl || frame.getAttribute("src") || "";
   if (src && src !== "about:blank" && $("launcher").classList.contains("hidden")) showSpin(false);
+  fitNxshaScale(); /* v6.122: re-fit after the embed loads (viewport settled) */
 });
 /* ---- embed watchdog: cross-origin iframes cannot report failure ---- */
 function cancelWatchdog(){
@@ -4418,6 +4539,16 @@ function audioTracks(){
       langs.forEach(function(l){
         for (var _m = 0; _m < _info.langs.length; _m++) if (_info.langs[_m].code === l.code) l.muxed = _info.langs[_m].muxed;
       });
+      /* v6.122 BUGFIX: the PMT probe's languages were DISCARDED here —
+         this early return ran whenever even one labelled stream
+         existed, so a single-label lane whose file carries several
+         dubs never showed them (the probe ran, set pmtLangs, and the
+         menu still showed one row = "switch not working"). The
+         file's own PMT is ground truth: when probed languages
+         exist, they are the menu. */
+      if (_info.pmtLangs && _info.pmtLangs.length >= 2) {
+        return _info.pmtLangs.map(function(pl){ return { label: pl.label, lang: pl.code, code: pl.code, muxed: true, kind: "pmt", si: _info.pickIdx, hi: -1 }; });
+      }
     }
     return langs;
   }
@@ -4461,23 +4592,25 @@ function selectAudio(idx){
   var list = audioTracks();
   var t = list[idx];
   if (!t) return;
-  /* v6.121: MUXED switch — no reload, no restart, no caption reset.
-     The filter code changes and fragments reload from the playhead
-     (spike-proven: stopLoad/startLoad at currentTime - 0.5). */
+  /* v6.122: MUXED switch — DETERMINISTIC reload. v6.121 used
+     stopLoad/startLoad at the playhead, but already-buffered
+     fragments keep playing the OLD audio PID (up to maxBufferLength
+     ahead) and the reload wedged at 0:12 in the cloud check — the
+     switch looked like a no-op on the phone ("sab par same"). The
+     new path destroys the Hls instance and reloads the SAME URL at
+     the saved position with LANG_FILTER preset, so the first new
+     fragments are already filtered; a brief rebuffer is expected, a
+     stall is not. No restart to 0, captions restored by
+     applySubsFor via wantedSub. */
   if (t.code && (t.kind === "pmt" || t.muxed)) {
-    if (hls) {
-      var _t0 = video.currentTime;
-      LANG_FILTER.selectedLang = t.code;
-      try { hls.stopLoad(); hls.startLoad(Math.max(0, _t0 - 0.5)); } catch (e) {}
-      toast("Audio: " + t.label);
-      refreshSettingsIfOpen();
-      return;
-    }
-    /* No Hls instance yet (MP4 fallback path): fall through to the
-       stream reload below using this entry's stream index. */
-    var _wasPaused = video.paused, _pos = video.currentTime;
-    curStreamIdx = t.si;
-    playPickedStream(curStreams[t.si], _pos, !_wasPaused);
+    var _pos = video.currentTime;
+    if (!isFinite(_pos)) _pos = 0;
+    var _wasPaused = video.paused;
+    LANG_FILTER.selectedLang = t.code;
+    if (t.si >= 0) curStreamIdx = t.si;
+    if (!curStreams || !curStreams[curStreamIdx]) return;
+    playPickedStream(curStreams[curStreamIdx], _pos, !_wasPaused);
+    toast("Audio: " + t.label);
     refreshSettingsIfOpen();
     return;
   }
@@ -4566,6 +4699,18 @@ function subTracks(){
     seen[ck] = 1;
     out.push({ label: _e.label || "", lang: _e.lang || "", kind: "cached", ti: -1, hi: -1, track: null, pending: !!_e.pending, url: _e.url || "" });
   }
+  /* v6.122 QUIRK (diagnosed, not an audio leak): a subtitle track
+     whose name is empty/non-ASCII gets prettyLang's 'Audio' fallback
+     label, so the Subtitles menu showed an "Audio" row — a genuine
+     subtitle track, mislabelled, never an audio track (this list is
+     built only from textTracks + hls.subtitleTracks + cached VTTs).
+     Relabel it from its language code, or 'Subtitle' when unknown. */
+  out.forEach(function(e){
+    if (e.label === "Audio") {
+      var rl = (e.lang && prettyLang("", e.lang)) || "";
+      e.label = (rl && rl !== "Audio") ? rl : "Subtitle";
+    }
+  });
   return out;
 }
 function renderAudioSheet(){
@@ -4813,6 +4958,8 @@ function sectionBodies(){
     mediaBody += srow("ratio", "Aspect Ratio", aspectMode === "contain" ? "Fit" : aspectMode === "cover" ? "Crop" : "Fill", "aspect", mi++);
     mediaBody += srow("pip", "Picture-in-Picture", "", "pip", mi++);
   }
+  /* v6.122: visible PMT-probe failure note (single-label lanes). */
+  if (native && typeof LANG_PROBE_NOTE === "string" && LANG_PROBE_NOTE) mediaBody += '<p class="cardnote">' + LANG_PROBE_NOTE + '</p>';
   if (!mediaBody) mediaBody = '<p class="cardnote">This stream has no quality or audio tracks.</p>';
   var mediaParts = [];
   if (hasQuality()) mediaParts.push(qualityLabel);
