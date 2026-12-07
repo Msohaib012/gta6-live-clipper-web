@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.134</title>
+<title>Nova Player — v6.135</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
 <link rel="preconnect" href="https://image.tmdb.org">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
+<link rel="dns-prefetch" href="https://raw.githubusercontent.com">
+<link rel="dns-prefetch" href="https://image.tmdb.org">
 <script>!function(){try{var q=new URLSearchParams(location.search);var ty=q.get("type")==="tv"?"tv":"movie";var id=parseInt(q.get("tmdb")||(ty==="tv"?"66732":"969681"),10)||969681;var b=((id%100)+100)%100;var u1="https://cdn.jsdelivr.net/gh/Msohaib012/gta6-live-clipper-web@main/test/seo-logos/"+b+".json";var u2="https://raw.githubusercontent.com/Msohaib012/gta6-live-clipper-web/main/test/seo-logos/"+b+".json";function get(u){return fetch(u).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}window.__logoBucketP=Promise.race([get(u1),get(u2)]).then(function(j){if(j)window.__logoBucketData=j;return j;}).catch(function(){return null;});}catch(e){}}();</script>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono&family=Lexend+Deca:wght@500&family=Lexend:wght@400&family=Permanent+Marker&family=Audiowide&family=Inter:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono&family=Lexend+Deca:wght@500&family=Lexend:wght@400&family=Permanent+Marker&family=Audiowide&family=Inter:wght@800&display=swap" rel="stylesheet"></noscript>
@@ -159,7 +163,15 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    without a native viewBox (cn/cz/fr/hu/id/il/ir/jp/th/ua) rendered only
    their top-left corner (solid color / blank). Each now carries its true
    flagcdn canvas as viewBox (900x600 etc.), so the whole flag scales into
-   the 24x16 slot. Nothing else changed. */
+   the 24x16 slot. Nothing else changed.
+   v6.135 (1-second open, his order 21:10 PKT): logo URL cached per title in
+   localStorage (af-logo-v1:{type}:{tmdb}, 7 days, URL only) — repeat opens
+   paint the logo immediately with no bucket fetch; cache written on bucket
+   and chunk-meta logo resolves, cleared on img error. Preconnect added for
+   jsdelivr (raw/tmdb already preconnected) + dns-prefetch fallbacks. Probe
+   untouched: lane checks already run concurrently with priority-ordered
+   selection; the Checking/Connecting dwell is his ordered v6.57 animation.
+   Logo/title behavior unchanged. Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1313,7 +1325,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.134"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.135"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1341,7 +1353,7 @@ function applyChunkMeta(e){
       lb.addEventListener("load", function(){ lb.classList.add("loaded"); $("lauCenter").classList.add("in"); });
     }
   }
-  if (e.logo && !META.logo) { META.logo = e.logo; paintLogo(); }
+  if (e.logo && !META.logo) { META.logo = e.logo; logoCacheWrite(e.logo); paintLogo(); }
   paintMetaTitles();
   buildPausedOv();
 }
@@ -1478,6 +1490,27 @@ if (MEDIA_TYPE === "tv") fetchSeasonMeta(MEDIA_SEASON); /* v6.75: episode stills
    title + art + backdrop from this one small fetch; the chunk only adds
    overview/rating later. Plain strings stay logo-only (old shape). */
 var logoTried = 0, logoDone = false;
+/* v6.135: logo-URL cache — repeat opens skip the bucket race entirely.
+   Stores the URL string only (never image bytes), 7-day TTL, per title.
+   All access guarded: private mode / blocked storage must never throw. */
+var LOGO_CACHE_TTL = 7 * 24 * 3600 * 1000;
+function logoCacheKey(){ return "af-logo-v1:" + MEDIA_TYPE + ":" + MEDIA_TMDB; }
+function logoCacheRead(){
+  try {
+    var raw = localStorage.getItem(logoCacheKey());
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (!o || typeof o.u !== "string" || !o.u) return null;
+    if (!o.t || (Date.now() - o.t) > LOGO_CACHE_TTL) return null;
+    return o.u;
+  } catch (e) { return null; }
+}
+function logoCacheWrite(u){
+  try { localStorage.setItem(logoCacheKey(), JSON.stringify({ u: u, t: Date.now() })); } catch (e) {}
+}
+function logoCacheClear(){
+  try { localStorage.removeItem(logoCacheKey()); } catch (e) {}
+}
 function paintLogo(){
   var li = $("logoImg"); if (!li) return;
   if (META.logo) {
@@ -1486,7 +1519,7 @@ function paintLogo(){
     li.classList.remove("hidden");
     var lt = $("lauTitle"); if (lt) lt.classList.add("hidden");
     if (!li._logoBound) { li._logoBound = true;
-      li.addEventListener("error", function(){ li.classList.add("hidden"); var t = $("lauTitle"); if (t) { t.textContent = META.title; t.classList.remove("hidden"); } });
+      li.addEventListener("error", function(){ logoCacheClear(); li.classList.add("hidden"); var t = $("lauTitle"); if (t) { t.textContent = META.title; t.classList.remove("hidden"); } });
     }
   } else {
     li.classList.add("hidden"); li.removeAttribute("src");
@@ -1512,11 +1545,14 @@ function applyLogoBucket(j, wantId, wantType){
       }
     }
   }
+  if (META.logo) logoCacheWrite(META.logo);
   paintLogo(); paintMetaTitles(); buildPausedOv();
 }
 function loadLogoMeta(){
   if (META_HAS_DEMO || logoDone) return;
   if (typeof fetch !== "function") return;
+  var cachedLogo = logoCacheRead();
+  if (cachedLogo) { logoDone = true; META.logo = cachedLogo; paintLogo(); paintMetaTitles(); buildPausedOv(); return; }
   if (window.__logoBucketData) { logoDone = true; applyLogoBucket(window.__logoBucketData, MEDIA_TMDB, MEDIA_TYPE); return; }
   if (window.__logoBucketP && !logoTried) {
     logoTried++;
