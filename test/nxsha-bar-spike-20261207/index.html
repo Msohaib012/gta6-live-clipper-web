@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nxsha bar spike — landscape-box vs scale — 2026-12-07 (NOT live)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:19px;margin:0 0 4px} h2{font-size:16px;margin:26px 0 6px}
+  p.note{color:#aaa;font-size:13px;margin:0 0 10px;line-height:1.5}
+  p.warn{color:#fca5a5;font-size:13px;line-height:1.5}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;margin:0 8px 8px 0;cursor:pointer}
+  pre{background:#111827;border:1px solid #374151;border-radius:8px;padding:10px;font-size:13px;white-space:pre-wrap;word-break:break-all;min-height:44px}
+  .stage{position:relative;width:100%;max-width:480px;height:340px;overflow:hidden;background:#000;border-radius:8px;margin:0 auto}
+  /* Geometry A — landscape box (what v6.120 applies in Nova): centered
+     16/9 box, width capped so its height never exceeds the stage. On a
+     412px portrait viewport the box is 412x232 = LANDSCAPE, so Nxsha's
+     portrait:max-sm:hidden rule must not fire. */
+  .boxA{position:absolute;left:50%;top:50%;width:min(100%,calc(340px * 16 / 9));aspect-ratio:16/9;height:auto;transform:translate(-50%,-50%);border:0;background:#000}
+  /* Geometry B — wide iframe + CSS scale: layout 1280x720 (JS scales it
+     into the stage). Iframe viewport is 1280x720 = landscape, width >639px,
+     so the hiding rule must not fire either — but controls render small. */
+  .boxB{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;background:#000;transform-origin:0 0}
+  .boxBwrap{position:relative;width:100%;max-width:480px;height:340px;overflow:hidden;background:#000;border-radius:8px;margin:0 auto}
+</style>
+</head>
+<body>
+<h1>Nxsha bottom-bar spike — 2026-12-07 (TEST ONLY, not live, no player wiring)</h1>
+<p class="note">Root cause: Nxsha's own player hides its control bar under <code>@media (orientation:portrait) and (max-width:639px)</code>. Nova's iframe fills the whole portrait phone viewport, so the rule fires. Phone stays PORTRAIT — no rotation. Test at a NARROW window (~412px wide, portrait). Nothing auto-loads: press a button, then record for each geometry: bar visible? which controls (seek/volume/subtitles/fullscreen)? play tap works with picture + progressing time? fullscreen works? popup ads?</p>
+<p class="warn">Geometry A is what test player v6.120 applies. Geometry B is A/B only — do not apply it unless A fails and B passes with usable control size.</p>
+
+<h2>A) Landscape box (v6.120 geometry)</h2>
+<div>
+  <button onclick="loadA('movie')">Load Fight Club 550 (movie)</button>
+  <button onclick="loadA('tv')">Load Breaking Bad S1E1 (TV)</button>
+</div>
+<div class="stage"><iframe id="frameA" class="boxA" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+<pre id="logA">Log A — loads appear here.</pre>
+
+<h2>B) Wide iframe + CSS scale (A/B only)</h2>
+<div>
+  <button onclick="loadB('movie')">Load Fight Club 550 (movie)</button>
+  <button onclick="loadB('tv')">Load Breaking Bad S1E1 (TV)</button>
+</div>
+<div class="boxBwrap" id="wrapB"><iframe id="frameB" class="boxB" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+<pre id="logB">Log B — loads appear here. Note the rendered control size at 412px width.</pre>
+
+<script>
+function ts(){ var d=new Date(); return '['+d.toTimeString().slice(0,8)+'] '; }
+function log(id,msg){ var el=document.getElementById(id); el.textContent+=ts()+msg+'\n'; }
+function nxshaUrl(kind){
+  if(kind==='tv') return 'https://nxsha.space/embed/tv/1396/1/1?color=netflix&lang=en';
+  return 'https://nxsha.space/embed/movie/550?color=netflix&lang=en';
+}
+function loadA(kind){
+  var u=nxshaUrl(kind);
+  log('logA','LOAD A '+kind+' -> '+u);
+  log('logA','  Record: bar visible? controls? play tap -> picture + time? fullscreen? ads?');
+  document.getElementById('frameA').src=u;
+}
+function loadB(kind){
+  var u=nxshaUrl(kind);
+  log('logB','LOAD B '+kind+' -> '+u);
+  log('logB','  Record: bar visible? controls (size usable?) ? play tap -> picture + time? fullscreen? ads?');
+  document.getElementById('frameB').src=u;
+}
+/* Scale geometry B into its wrapper, centered vertically. */
+function fitB(){
+  var wrap=document.getElementById('wrapB');
+  var f=document.getElementById('frameB');
+  var w=wrap.clientWidth, h=wrap.clientHeight;
+  var s=w/1280;
+  var y=(h-720*s)/2;
+  f.style.transform='translate(0px,'+y+'px) scale('+s+')';
+}
+window.addEventListener('resize',fitB);
+window.addEventListener('load',fitB);
+fitB();
+</script>
+</body>
+</html>
