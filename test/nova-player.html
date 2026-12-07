@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.131</title>
+<title>Nova Player — v6.132</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,7 +145,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    Audio rows and Captions/Subtitles rows (same flag helper in both
    renderers), plus a search input in Captions. No panel, geometry,
    animation, lane, probe or switching change — v6.128 look/behavior
-   otherwise untouched. */
+   otherwise untouched.
+   v6.132 (his order 20:41 PKT, slow internet 4-5s): flag images
+   w40 -> w20 (smaller/faster, display stays 24x16) and launcher
+   movie title smaller: clamp(34px,5.4vw,64px) -> clamp(26px,4.2vw,48px).
+   Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -697,7 +701,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 #logoImg{width:100%;max-width:256px;max-height:128px;object-fit:contain;filter:drop-shadow(0 25px 25px rgba(0,0,0,.5))}
 @media (min-width:768px){#logoImg{max-width:576px;max-height:192px}}
 @media (orientation:landscape) and (max-height:500px){#logoImg{max-width:160px;max-height:60px}}
-#lauTitle{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:clamp(34px,5.4vw,64px);font-weight:800;letter-spacing:-.03em;line-height:1.04;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);max-width:640px} /* v6.5: hero-banner .hero-title style, verbatim from arenaflix site */
+#lauTitle{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:clamp(26px,4.2vw,48px);font-weight:800;letter-spacing:-.03em;line-height:1.04;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);max-width:640px} /* v6.5: hero-banner .hero-title style, verbatim from arenaflix site */
 #lauGenre{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;
   font-size:9.6px;line-height:14px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:var(--mut)}
 @media (min-width:768px){#lauGenre{font-size:12px;line-height:16px}}
@@ -1298,7 +1302,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.131"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.132"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -4930,7 +4934,7 @@ function subFlagHtml(label, lang){
   var f = subFlagCc(label, lang);
   var chip = '<span class="subflag-code">' + f.code + '</span>';
   if (!f.cc) return '<span class="subflag subflag-noimg">' + chip + '</span>';
-  return '<span class="subflag"><img src="https://flagcdn.com/w40/' + f.cc + '.png" alt="" loading="lazy" onerror="this.style.display=\'none\';var c=this.parentNode.querySelector(\'.subflag-code\');if(c)c.style.display=\'inline-flex\';">' + chip + '</span>';
+  return '<span class="subflag"><img src="https://flagcdn.com/w20/' + f.cc + '.png" alt="" loading="lazy" onerror="this.style.display=\'none\';var c=this.parentNode.querySelector(\'.subflag-code\');if(c)c.style.display=\'inline-flex\';">' + chip + '</span>';
 }
 function subLblAttr(lb){ return lb.replace(/&/g, "&amp;").replace(/"/g, "&quot;"); }
 /* v6.131: subtitle search — filters rows in place (no re-render, focus
