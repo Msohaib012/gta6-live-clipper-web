@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Falcon Spike (ThugTV client adapter) — TEST ONLY</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<style>
+  html,body{margin:0;padding:0;background:#000;color:#eee;font:14px/1.5 system-ui,sans-serif}
+  #bar{padding:10px 12px} #bar b{color:#fff}
+  #bar a{color:#8ab4ff;margin-right:12px}
+  video{width:100%;max-height:60vh;background:#000;display:block}
+  #log{white-space:pre-wrap;word-break:break-word;padding:10px 12px;color:#ccc;font:12px/1.5 ui-monospace,monospace}
+  .fail{color:#ff9a9a} .ok{color:#9affb0}
+</style>
+</head>
+<body>
+<div id="bar"><b>TEST-ONLY Falcon spike.</b> ThugTV client-side adapter over api.insertunit.ws. Falcon is NOT wired into any player. If the upstream returns its region gate (HTTP 410 from server egress), this page will say FAILED with the evidence — that is the expected server-egress result, not a player bug. A phone on a PK IP may pass the gate.<br>
+<a href="?type=movie&amp;tmdb=550">Fight Club (movie 550)</a>
+<a href="?type=tv&amp;tmdb=1396&amp;s=1&amp;e=1">Breaking Bad S1E1 (tv 1396)</a>
+</div>
+<video id="v" controls playsinline crossorigin="anonymous"></video>
+<div id="log">Starting…</div>
+<script>
+(function(){
+  var logEl = document.getElementById('log');
+  var video = document.getElementById('v');
+  function log(msg, cls){
+    var line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = msg;
+    logEl.appendChild(line);
+  }
+  function q(name){
+    var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  var type = q('type') || 'movie';
+  var tmdb = q('tmdb') || '550';
+  var season = parseInt(q('s') || '1', 10);
+  var episode = parseInt(q('e') || '1', 10);
+  // IMDB ids verified via the staging TMDB API on 2026-12-07
+  // (external_ids). Hard-coded here so the spike does not depend on a
+  // TMDB lookup from the browser; ?imdb= overrides.
+  var PRESETS = { 'movie:550': 'tt0137523', 'tv:1396': 'tt0903747' };
+  var ORIG_LANG = { 'movie:550': 'en', 'tv:1396': 'en' };
+  var imdb = q('imdb') || PRESETS[type + ':' + tmdb] || null;
+  var origLang = ORIG_LANG[type + ':' + tmdb] || 'en';
+
+  function parseAttrs(line){
+    var out = {};
+    var re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g, m;
+    while ((m = re.exec(line)) !== null) out[m[1]] = m[2].replace(/^"|"$/g, '');
+    return out;
+  }
+  function absolutize(uri, base){
+    try { return new URL(uri, base).toString(); } catch (e) { return uri; }
+  }
+  function rewriteVariant(text, base){
+    return text.split('\n').map(function(line){
+      var t = line.trim();
+      if (!t || t.charAt(0) === '#') {
+        if (t.indexOf('URI=') >= 0) {
+          return line.replace(/URI="[^"]*"/, function(m){
+            var u = m.slice(5, -1);
+            return 'URI="' + absolutize(u, base) + '"';
+          });
+        }
+        return line;
+      }
+      return absolutize(line, base);
+    }).join('\n');
+  }
+
+  video.addEventListener('playing', function(){ log('PLAYING currentTime=' + video.currentTime.toFixed(1) + ' duration=' + video.duration, 'ok'); });
+  video.addEventListener('error', function(){ log('VIDEO ERROR: ' + (video.error ? video.error.message : 'unknown'), 'fail'); });
+  var loggedTimes = 0;
+  video.addEventListener('timeupdate', function(){
+    if (loggedTimes < 4 && video.currentTime > 2) { log('timeupdate currentTime=' + video.currentTime.toFixed(1)); loggedTimes++; }
+  });
+
+  async function main(){
+    log('title type=' + type + ' tmdb=' + tmdb + (type === 'tv' ? ' s=' + season + ' e=' + episode : '') + ' imdb=' + (imdb || '(none)'));
+    if (!imdb) {
+      log('FAILED: no IMDB id for this title and no ?imdb= given. Add ?imdb=ttXXXXXXX.', 'fail');
+      return;
+    }
+    var apiUrl = 'https://api.insertunit.ws/embed/imdb/' + imdb;
+    log('fetch ' + apiUrl + ' (credentials omit)');
+    var res;
+    try {
+      res = await fetch(apiUrl, { credentials: 'omit', headers: { 'Accept': 'application/json' } });
+    } catch (e) {
+      log('FAILED: fetch threw: ' + e.message + ' (network/CORS from this egress)', 'fail');
+      return;
+    }
+    var text = await res.text();
+    log('insertunit HTTP ' + res.status + ' content-type=' + (res.headers.get('content-type') || '(none)') + ' bytes=' + text.length);
+    log('body preview: ' + text.slice(0, 400));
+    if (!res.ok) {
+      log('FAILED: insertunit returned HTTP ' + res.status + ' — region gate / datacenter filter from this egress. No hls parsed, nothing wired.', 'fail');
+      return;
+    }
+    var data;
+    try { data = JSON.parse(text); } catch (e) {
+      log('FAILED: insertunit body is not JSON: ' + e.message, 'fail');
+      return;
+    }
+    log('parsed keys: ' + Object.keys(data).join(', '));
+    if (data.names) log('names: ' + JSON.stringify(data.names).slice(0, 300));
+    if (data.cc) log('cc: ' + JSON.stringify(data.cc).slice(0, 500));
+
+    var hlsUrl = null;
+    if (type === 'tv' && data.seasons) {
+      var seasons = Array.isArray(data.seasons) ? data.seasons : [data.seasons];
+      log('seasons entries: ' + seasons.length);
+      for (var i = 0; i < seasons.length; i++) {
+        var s = seasons[i];
+        var sn = s.season ?? s.seasonNumber ?? s.number ?? s.name;
+        var eps = s.episodes || s.episode || [];
+        if (!Array.isArray(eps)) eps = [eps];
+        for (var j = 0; j < eps.length; j++) {
+          var ep = eps[j];
+          var en = ep.episode ?? ep.episodeNumber ?? ep.number;
+          if (String(sn) === String(season) && String(en) === String(episode)) {
+            hlsUrl = ep.hls || ep.url || ep.stream || null;
+            log('matched season ' + sn + ' episode ' + en + ' hls=' + (hlsUrl || '(none)'));
+          }
+        }
+      }
+      if (!hlsUrl) { log('FAILED: no matching season/episode in seasons[]', 'fail'); return; }
+    } else {
+      hlsUrl = data.hls || data.url || data.stream || (data.sources && data.sources[0] && (data.sources[0].hls || data.sources[0].url)) || null;
+      if (!hlsUrl) { log('FAILED: no hls/url field in insertunit JSON', 'fail'); return; }
+    }
+    log('master hls: ' + hlsUrl);
+    var mres;
+    try { mres = await fetch(hlsUrl, { credentials: 'omit' }); } catch (e) {
+      log('FAILED: master fetch threw: ' + e.message, 'fail'); return;
+    }
+    var master = await mres.text();
+    log('master HTTP ' + mres.status + ' bytes=' + master.length + ' head=' + master.slice(0, 120).replace(/\n/g, ' | '));
+    if (!mres.ok || master.indexOf('#EXTM3U') !== 0) {
+      log('FAILED: master is not a playable m3u8', 'fail'); return;
+    }
+    // Rewrite: keep only AUDIO renditions in [original_language, hi, en],
+    // prefer non-commentary, strip SUBTITLES lines, absolutize URIs.
+    var allowed = {};
+    allowed[origLang.toLowerCase()] = true; allowed['hi'] = true; allowed['en'] = true;
+    var lines = master.split('\n');
+    var keptMedia = [];
+    var out = [];
+    var streamInfCount = 0;
+    for (var k = 0; k < lines.length; k++) {
+      var line = lines[k];
+      if (line.indexOf('#EXT-X-MEDIA') === 0) {
+        var attrs = parseAttrs(line);
+        if ((attrs['TYPE'] || '').toUpperCase() === 'SUBTITLES') continue; // strip subtitles lines
+        if ((attrs['TYPE'] || '').toUpperCase() === 'AUDIO') {
+          var lang = (attrs['LANGUAGE'] || '').toLowerCase().split('-')[0];
+          var nm = (attrs['NAME'] || '').toLowerCase();
+          if (nm.indexOf('commentary') >= 0) { log('drop commentary audio: ' + attrs['NAME']); continue; }
+          if (lang && !allowed[lang] && nm.indexOf('english') < 0 && nm.indexOf('hindi') < 0 && nm.indexOf('original') < 0) {
+            log('drop audio lang=' + lang + ' name=' + attrs['NAME']); continue;
+          }
+        }
+        if (attrs['URI']) line = line.replace(/URI="[^"]*"/, 'URI="' + absolutize(attrs['URI'], hlsUrl) + '"');
+        keptMedia.push(line);
+        out.push(line);
+        continue;
+      }
+      if (line.indexOf('#EXT-X-STREAM-INF') === 0) {
+        line = line.replace(/,SUBTITLES="[^"]*"/g, '');
+        out.push(line);
+        streamInfCount++;
+        // next line is the variant URI
+        var next = lines[k + 1] || '';
+        if (next && next.charAt(0) !== '#') {
+          var absUri = absolutize(next.trim(), hlsUrl);
+          try {
+            var vres = await fetch(absUri, { credentials: 'omit' });
+            if (vres.ok) {
+              var vtext = await vres.text();
+              var rewritten = rewriteVariant(vtext, absUri);
+              var blob = new Blob([rewritten], { type: 'application/vnd.apple.mpegurl' });
+              out.push(URL.createObjectURL(blob));
+              log('variant rewritten via blob: ' + absUri.slice(0, 120));
+            } else {
+              out.push(absUri);
+              log('variant fetch HTTP ' + vres.status + ', using absolutized URI');
+            }
+          } catch (e2) {
+            out.push(absUri);
+            log('variant fetch threw, using absolutized URI: ' + e2.message);
+          }
+          k++;
+        }
+        continue;
+      }
+      out.push(line);
+    }
+    log('kept AUDIO/SUBTITLES media lines: ' + keptMedia.length + ', stream variants: ' + streamInfCount);
+    var finalManifest = out.join('\n');
+    var manifestBlob = new Blob([finalManifest], { type: 'application/vnd.apple.mpegurl' });
+    var blobUrl = URL.createObjectURL(manifestBlob);
+    log('blob manifest ready, loading into hls.js');
+
+    // Subtitles rebuilt from cc array (best effort, .vtt entries only).
+    var cc = data.cc;
+    if (Array.isArray(cc)) {
+      cc.forEach(function(entry){
+        var url = (typeof entry === 'string') ? entry : (entry.url || entry.file || entry.src || '');
+        var lang = (entry && entry.language) || (entry && entry.lang) || (entry && entry.code) || '';
+        var label = (entry && (entry.label || entry.name)) || lang || 'subtitle';
+        if (url && /\.vtt(\?|$)/i.test(url)) {
+          var track = document.createElement('track');
+          track.kind = 'subtitles'; track.label = label; track.srclang = String(lang).toLowerCase().split('-')[0] || 'en'; track.src = url;
+          video.appendChild(track);
+          log('subtitle track added: ' + label + ' ' + url.slice(0, 120));
+        }
+      });
+    }
+
+    if (window.Hls && Hls.isSupported()) {
+      var hls = new Hls({ fragLoadingTimeOut: 20000, maxRetry: 4 });
+      hls.on(Hls.Events.ERROR, function(ev, d){ log('HLS ERROR type=' + d.type + ' details=' + d.details + ' fatal=' + d.fatal, d.fatal ? 'fail' : ''); });
+      hls.on(Hls.Events.MANIFEST_PARSED, function(){ log('MANIFEST_PARSED, audioTracks=' + (hls.audioTracks ? hls.audioTracks.length : 0), 'ok'); });
+      hls.loadSource(blobUrl);
+      hls.attachMedia(video);
+      video.play().catch(function(e){ log('play() rejected (needs a tap?): ' + e.message); });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = blobUrl;
+      video.play().catch(function(e){ log('play() rejected: ' + e.message); });
+    } else {
+      log('FAILED: no HLS support in this browser', 'fail');
+    }
+  }
+  main();
+})();
+</script>
+</body>
+</html>

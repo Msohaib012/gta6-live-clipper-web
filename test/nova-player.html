@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.118</title>
+<title>Nova Player — v6.119</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -158,6 +158,30 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.119 (TEST player only): Nxsha embed lane added LAST (after
+   Vidly). Movie pattern proven verbatim from the Dec 6 landscape-box
+   spike source (raw.githubusercontent.com, fetched 2026-12-07):
+   https://nxsha.space/embed/movie/1007757?color=netflix with
+   sandbox="allow-scripts allow-same-origin allow-forms
+   allow-presentation". TV pattern proven at route level only (no
+   playback proof yet): GET /embed/tv/1396/1/1?color=netflix&lang=en
+   returns HTTP 200 with title "Watch Breaking Bad - S1:E1" and the
+   correct poster/description, so /embed/tv/{id}/{s}/{e} is the real
+   route shape; whether the episode actually plays inside Nova still
+   needs a cloud-browser check and his phone verdict. Sandbox value
+   is the MWSGuy value (NO allow-modals) — that is what blocks ads
+   in the sandboxed spike on his phone; Vega keeps its own sandbox
+   value, every other embed keeps no sandbox. &lang=en is the Dec 6
+   mechanism lever: it sets the preferred language and skips the geo
+   lookup (PK visitors otherwise silently get Hindi-preferred
+   scoring). Caveat: the portrait control-bar rule
+   (@media portrait and max-width:639px hides the bar) is a property
+   of the Nxsha player itself, not of this wiring — Nova does not
+   resize the iframe into a landscape box, so bar visibility on a
+   portrait phone is UNPROVEN and must not be claimed until his
+   phone check. Falcon was NOT wired (spike-first, see
+   test/falcon-spike-20261207/ — upstream 410 from server egress).
+   v6.118 comment below is history. */
 /* v6.118 (TEST player only): the ThugTV Velvet lane REMOVED —
    it failed in both the cloud-browser check and his phone check
    ("no stream found", failover to Prime). The host-swapped relay
@@ -1087,7 +1111,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.118"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.119"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1325,7 +1349,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 12 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1338,7 +1362,8 @@ var SERVERS = [
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
   { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" },
   { id: "rift",     name: "Rift",    lane: "embed", ds: "Alternative" },
-  { id: "vidly",    name: "Vidly",   lane: "embed", ds: "Alternative" }
+  { id: "vidly",    name: "Vidly",   lane: "embed", ds: "Alternative" },
+  { id: "nxsha",    name: "Nxsha",   lane: "embed", ds: "Alternative" }
 ];
 var CASTLE_API = "https://castle-api.mrbetadecodes.workers.dev";
 var VELVET_API = "https://moviebox-api.mkdrivedata.workers.dev";
@@ -1372,6 +1397,10 @@ function embedUrl(srv){
   if (srv === "vidly") {
     if (MEDIA_TYPE === "tv") return "https://vidly.pro/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?autoplay=1&theme=aurora&nextEpisode=1";
     return "https://vidly.pro/movie/" + MEDIA_TMDB + "?autoplay=1&theme=aurora";
+  }
+  if (srv === "nxsha") {
+    if (MEDIA_TYPE === "tv") return "https://nxsha.space/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?color=netflix&lang=en";
+    return "https://nxsha.space/embed/movie/" + MEDIA_TMDB + "?color=netflix&lang=en";
   }
   return null;
 }
@@ -3231,8 +3260,11 @@ function playEmbed(srv){
   try { video.pause(); video.removeAttribute("src"); video.load(); } catch(e){}
   cancelWatchdog();
   video.classList.add("hidden"); frame.classList.remove("hidden");
-  /* sandbox rule (live player): sandbox ONLY on hindi/Vega */
+  /* sandbox rule (v6.119): sandbox on hindi/Vega (its own value) and
+     on nxsha (MWSGuy value, NO allow-modals — blocks ads); no sandbox
+     on any other embed, unchanged. */
   if (srv === "hindi") frame.setAttribute("sandbox", "allow-same-origin allow-scripts allow-presentation allow-forms");
+  else if (srv === "nxsha") frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
   else frame.removeAttribute("sandbox");
   /* v6.5 (Item 6): never show our spinner over an embed — a spinner left
      visible by a previous native lane would spin forever above the
