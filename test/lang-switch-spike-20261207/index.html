@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language-switch spike — Prime / Rivestream / ThugTV (TEST ONLY, 2026-12-07)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:19px;margin:0 0 4px} h2{font-size:16px;margin:26px 0 6px}
+  p.note{color:#aaa;font-size:13px;margin:0 0 10px;line-height:1.5;max-width:960px}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;margin:0 8px 8px 0;cursor:pointer}
+  button.sel{background:#059669}
+  pre{background:#111827;border:1px solid #374151;border-radius:8px;padding:10px;font-size:13px;white-space:pre-wrap;word-break:break-all;min-height:70px;max-width:960px}
+  video{width:100%;max-width:960px;background:#000;border-radius:8px;margin-top:8px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+</head>
+<body>
+<h1>Language-switch spike — Prime (Castle) / Rivestream / ThugTV (TEST ONLY, not live)</h1>
+<p class="note">Question under test: the languages ARE in the files/APIs — can this page switch the SPOKEN language without restarting? Muxed files (one URL, several audio PIDs) use a TS PID-filter fragment loader: PAT/PMT are parsed from the segment bytes, the PMT is rewritten to video + selected audio only, and non-selected audio packets are dropped before hls.js demuxes. Distinct-URL languages (one file per language) switch by loading the other language's URL at the saved position. Signed URLs are NEVER printed: logs show host + path only. Playlists have no CORS header, so all media loads go through the existing scratch thugtv-spike-proxy leg (same as the Dec 6 spikes) — the switching mechanism is what is under test, not the proxy.</p>
+<p class="note">Record per switch: time before, time after (must NOT restart to 0), picture continuity, hls.audioTracks.length, PMT map, and any hls.js error. Spoken-language proof for the muxed file was done separately by transcribing the same segment range per PID (English PID = English speech, Hindi PID = Hindi speech, same dialogue) — this page proves the switch mechanics in the browser.</p>
+
+<h2>1) MUXED — ThugTV Citadel / Rivestream (Swapped, TMDB 1007757)</h2>
+<p class="note">Resolve via the ThugTV API (proxy leg) and the Rivestream citadel provider. Expected: both return the SAME URL path (one muxed file). Buttons switch the PID filter.</p>
+<div>
+  <button onclick="resolveMuxed()">Resolve + Play (English first)</button>
+  <button onclick="switchMuxed('eng')">English</button>
+  <button onclick="switchMuxed('hin')">Hindi</button>
+  <button onclick="switchMuxed('tam')">Tamil</button>
+  <button onclick="switchMuxed('tel')">Telugu</button>
+</div>
+<pre id="log1">Log 1 — resolve + switch results appear here.</pre>
+<video id="v1" controls playsinline></video>
+
+<h2>2) DISTINCT-URL — Prime / Castle (Fight Club, TMDB 550)</h2>
+<p class="note">Resolve via the Castle API (one getVideo2 call per languageId in the worker). Expected: each language label has a DIFFERENT content path, one audio PID per file. Buttons load the other language's URL at the saved position.</p>
+<div>
+  <button onclick="resolveCastle()">Resolve + Play (Hindi first)</button>
+  <button onclick="switchCastle('Hindi')">Hindi</button>
+  <button onclick="switchCastle('Telugu')">Telugu</button>
+  <button onclick="switchCastle('Malayalam')">Malayalam</button>
+  <button onclick="switchCastle('Kannada')">Kannada</button>
+</div>
+<pre id="log2">Log 2 — resolve + switch results appear here.</pre>
+<video id="v2" controls playsinline></video>
+
+<h2>3) AUTO-DETECT — Castle (Swapped, TMDB 1007757)</h2>
+<p class="note">Resolve via the Castle API, compare the English and Hindi URL paths: same path = muxed file (PID filter), different paths = distinct files (URL switch). The page logs which mechanism it chose and why.</p>
+<div>
+  <button onclick="resolveAuto()">Resolve + Play (English first)</button>
+  <button onclick="switchAuto('eng')">English (PID)</button>
+  <button onclick="switchAuto('hin')">Hindi (PID)</button>
+  <button onclick="switchAutoDistinct('Hindi')">Hindi (URL switch)</button>
+</div>
+<pre id="log3">Log 3 — detection + switch results appear here.</pre>
+<video id="v3" controls playsinline></video>
+
+<script>
+var PROXY = 'https://thugtv-spike-proxy.siprasohaib10.workers.dev';
+var CASTLE_API = 'https://castle-api.mrbetadecodes.workers.dev';
+function ts(){ var d=new Date(); return '['+d.toTimeString().slice(0,8)+'] '; }
+function log(id,msg){ var el=document.getElementById(id); el.textContent+=ts()+msg+'\n'; }
+function shortUrl(u){ try{ var x=new URL(u); return x.host+x.pathname; }catch(e){ return '(bad url)'; } }
+function stripQuery(u){ try{ var x=new URL(u); return x.origin+x.pathname; }catch(e){ return u; } }
+function proxied(u){ return PROXY+'/proxy?url='+encodeURIComponent(u); }
+
+/* ---------- MPEG-TS: CRC32 (poly 0x04C11DB7, init 0xFFFFFFFF, no xorout) ---------- */
+var CRC_TABLE=(function(){ var t=[],i,j,c; for(i=0;i<256;i++){ c=i<<24; for(j=0;j<8;j++){ c=(c&0x80000000)?((c<<1)^0x04C11DB7):(c<<1); } t[i]=c>>>0; } return t; })();
+function crc32Mpeg(bytes){ var crc=0xFFFFFFFF; for(var i=0;i<bytes.length;i++){ crc=((crc<<8)^CRC_TABLE[((crc>>>24)^bytes[i])&0xFF])>>>0; } return crc>>>0; }
+
+/* Parse PAT/PMT from a TS buffer. Returns {pmtPid, pcrPid, streams:[{type,pid,lang,esInfo}], pmtPackets:[indices]} or null. */
+function parsePmt(buf){
+  var pmtPid=-1, programs={};
+  var i=0, start=0;
+  while(start<buf.length && buf[start]!==0x47) start++;
+  for(i=start;i+188<=buf.length;i+=188){
+    var pkt=buf.subarray(i,i+188);
+    var pid=((pkt[1]&0x1f)<<8)|pkt[2];
+    var pusi=!!(pkt[1]&0x40);
+    var afc=(pkt[3]>>4)&3, off=4;
+    if(afc===2||afc===3) off+=1+pkt[4];
+    if(pid===0&&pusi){
+      var ptr=pkt[off], sec=pkt.subarray(off+1+ptr);
+      if(sec.length>=8){
+        var secLen=((sec[1]&0x0f)<<8)|sec[2], pos=8;
+        while(pos+4<=3+secLen-4){ var prog=(sec[pos]<<8)|sec[pos+1]; programs[prog]=((sec[pos+2]&0x1f)<<8)|sec[pos+3]; pos+=4; }
+      }
+    }
+  }
+  for(var k in programs){ pmtPid=programs[k]; break; }
+  if(pmtPid<0) return null;
+  /* Accumulate the PMT section (usually one packet). */
+  var acc=[], accLen=-1;
+  for(i=start;i+188<=buf.length && accLen!==0;i+=188){
+    var p2=buf.subarray(i,i+188);
+    var pid2=((p2[1]&0x1f)<<8)|p2[2];
+    if(pid2!==pmtPid) continue;
+    var pusi2=!!(p2[1]&0x40), afc2=(p2[3]>>4)&3, off2=4;
+    if(afc2===2||afc2===3) off2+=1+p2[4];
+    var payload=p2.subarray(off2);
+    if(pusi2){
+      var ptr2=payload[0]; payload=payload.subarray(1+ptr2);
+      if(payload.length>=3) accLen=(((payload[1]&0x0f)<<8)|payload[2])+3;
+    }
+    for(var b=0;b<payload.length && acc.length<accLen;b++) acc.push(payload[b]);
+    if(accLen>0 && acc.length>=accLen) break;
+  }
+  if(accLen<=0||acc.length<accLen) return null;
+  var s=new Uint8Array(acc);
+  var progNum=(s[3]<<8)|s[4], ver=s[5], pcrPid=((s[8]&0x1f)<<8)|s[9];
+  var progInfoLen=((s[10]&0x0f)<<8)|s[11], pos2=12+progInfoLen, streams=[];
+  var secLen2=((s[1]&0x0f)<<8)|s[2];
+  while(pos2+5<=3+secLen2-4){
+    var st=s[pos2], epid=((s[pos2+1]&0x1f)<<8)|s[pos2+2], esLen=((s[pos2+3]&0x0f)<<8)|s[pos2+4];
+    var esInfo=s.slice(pos2+5,pos2+5+esLen), lang=null, j=0;
+    while(j+2<=esInfo.length){ var tag=esInfo[j], ln=esInfo[j+1]; if(tag===0x0A&&ln>=3) lang=String.fromCharCode(esInfo[j+2],esInfo[j+3],esInfo[j+4]); j+=2+ln; }
+    streams.push({type:st,pid:epid,lang:lang,esInfo:Array.prototype.slice.call(esInfo)});
+    pos2+=5+esLen;
+  }
+  return {pmtPid:pmtPid,pcrPid:pcrPid,progNum:progNum,ver:ver,streams:streams};
+}
+
+function buildPmtSection(pmt, keepStream){
+  var body=[];
+  body.push((pmt.progNum>>8)&0xFF, pmt.progNum&0xFF, pmt.ver, 0, 0);
+  body.push((pmt.pcrPid>>13)&0x1F | 0xE0, pmt.pcrPid&0xFF, 0xF0, 0x00);
+  [keepStream[0], keepStream[1]].forEach(function(st){
+    body.push(st.type, (st.pid>>8)&0xFF | 0xE0, st.pid&0xFF, (st.esInfo.length>>8)&0xFF | 0xF0, st.esInfo.length&0xFF);
+    st.esInfo.forEach(function(x){ body.push(x); });
+  });
+  var secLen=body.length+4; /* section_length = bytes after the 2 length bytes through CRC = body(9 fixed + streams) + CRC(4) */
+  var sec=[0x02, 0xB0|((secLen>>8)&0x0F), secLen&0xFF].concat(body);
+  var crc=crc32Mpeg(new Uint8Array(sec));
+  sec.push((crc>>>24)&0xFF,(crc>>>16)&0xFF,(crc>>>8)&0xFF,crc&0xFF);
+  return new Uint8Array(sec);
+}
+
+/* Filter: keep PAT/SDT/PMT(video+selected audio only, PMT rewritten)/video/selected-audio. Returns {data, info}. */
+function filterTs(input, state){
+  var buf=input instanceof Uint8Array?input:new Uint8Array(input);
+  var pmt=parsePmt(buf);
+  if(!pmt){ return {data:buf, info:{pmt:null, note:'NO PMT FOUND — pass-through'}}; }
+  var videoPid=-1, audioByLang={};
+  pmt.streams.forEach(function(st){
+    if(st.type===0x1B||st.type===0x10) videoPid=st.pid;
+    else if(st.type===0x0F||st.type===0x03||st.type===0x04||st.type===0x11){ if(st.lang) audioByLang[st.lang]=st.pid; }
+  });
+  state.pmtMap={}; Object.keys(audioByLang).forEach(function(l){ state.pmtMap[l]=audioByLang[l]; });
+  var keepPid=audioByLang[state.selectedLang];
+  var keepStreams=pmt.streams.filter(function(st){ return st.pid===videoPid||st.pid===keepPid; });
+  if(keepPid===undefined||videoPid<0||keepStreams.length<2){
+    return {data:buf, info:{pmt:pmt, note:'lang '+state.selectedLang+' not in PMT or no video PID — pass-through (all audio kept)'}};
+  }
+  var out=[], kept=0, dropped=0, pmtRewritten=0;
+  var start=0; while(start<buf.length&&buf[start]!==0x47) start++;
+  for(var i=start;i+188<=buf.length;i+=188){
+    var pkt=buf.subarray(i,i+188);
+    var pid=((pkt[1]&0x1f)<<8)|pkt[2];
+    if(pid===0||pid===17){ out.push(pkt.slice()); kept++; continue; }
+    if(pid===pmt.pmtPid){
+      var pusi=!!(pkt[1]&0x40);
+      if(!pusi){ dropped++; continue; }
+      var cc=pkt[3]&0x0F;
+      var sec=buildPmtSection(pmt, keepStreams);
+      var np=new Uint8Array(188); np[0]=0x47; np[1]=0x40|((pid>>8)&0x1F); np[2]=pid&0xFF; np[3]=0x10|cc;
+      np[4]=0x00; np.set(sec,5); for(var q=5+sec.length;q<188;q++) np[q]=0xFF;
+      out.push(np); kept++; pmtRewritten++; continue;
+    }
+    if(pid===videoPid||pid===keepPid){ out.push(pkt.slice()); kept++; }
+    else dropped++;
+  }
+  var res=new Uint8Array(kept*188), o=0;
+  out.forEach(function(p){ res.set(p,o); o+=188; });
+  return {data:res, info:{pmt:pmt, keepPid:keepPid, kept:kept, dropped:dropped, pmtRewritten:pmtRewritten}};
+}
+
+function makePidLoader(state){
+  var Base=Hls.DefaultConfig.loader;
+  function PidLoader(config){ Base.call(this, config); }
+  PidLoader.prototype=Object.create(Base.prototype);
+  PidLoader.prototype.constructor=PidLoader;
+  PidLoader.prototype.load=function(context, config, callbacks){
+    var orig=callbacks.onSuccess;
+    var wrapped={};
+    Object.keys(callbacks).forEach(function(k){ wrapped[k]=callbacks[k]; });
+    wrapped.onSuccess=function(response, stats, ctx, networkDetails){
+      try{
+        if(ctx&&ctx.frag&&response&&response.data instanceof ArrayBuffer){
+          var u8=new Uint8Array(response.data);
+          if(u8.length>0&&u8[0]===0x47){
+            var r=filterTs(u8, state);
+            state.lastFilter=r.info;
+            response.data=r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset+r.data.byteLength);
+          }
+        }
+      }catch(e){ state.lastFilter={error:String(e&&e.message||e)}; }
+      orig(response, stats, ctx, networkDetails);
+    };
+    Base.prototype.load.call(this, context, config, wrapped);
+  };
+  return PidLoader;
+}
+
+function attachTracks(video, subs, selIdx){
+  var old=video.querySelectorAll('track'); for(var i=0;i<old.length;i++) old[i].remove();
+  if(!subs) return 0;
+  var n=0;
+  for(var i=0;i<subs.length&&n<30;i++){
+    var f=subs[i].url||subs[i].file||subs[i].src||''; if(!f) continue;
+    var t=document.createElement('track'); t.kind='subtitles';
+    t.label=subs[i].lang||subs[i].language||subs[i].title||('track '+(i+1));
+    t.srclang=(subs[i].lang||'en').slice(0,2).toLowerCase(); t.src=f;
+    if(n===selIdx) t.default=true;
+    video.appendChild(t); n++;
+  }
+  return n;
+}
+function logHlsState(logId, hls, video, extra){
+  var at=0; try{ at=hls&&hls.audioTracks?hls.audioTracks.length:0; }catch(e){}
+  log(logId,(extra||'')+' time='+video.currentTime.toFixed(1)+' paused='+video.paused+' size='+video.videoWidth+'x'+video.videoHeight+' hls.audioTracks='+at);
+}
+
+/* ---------- Section 1: muxed via ThugTV API + Rivestream citadel ---------- */
+var S1={hls:null,url:null,state:{selectedLang:'eng',pmtMap:{},lastFilter:null},subs:null,capIdx:0};
+async function resolveMuxed(){
+  var v=document.getElementById('v1');
+  log('log1','Resolving Swapped 1007757 via ThugTV API (proxy) + Rivestream citadel provider…');
+  var thug=await (await fetch(PROXY+'/api?kind=movie&id=1007757')).json();
+  var cit=(thug.sources||[]).find(function(s){ return s.id==='server-direct-castle'; });
+  var aud=(cit&&cit.audioStreams)||[];
+  log('log1','ThugTV Citadel audioStreams='+aud.length+': '+aud.map(function(a){ return a.label; }).join(', '));
+  log('log1','ThugTV Citadel URL: '+shortUrl(cit.url)+'  variants='+(cit.qualityVariants||[]).map(function(x){return x.label;}).join(','));
+  var rv=await (await fetch('https://scrapper.rivestream.app/api/provider?provider=citadel&id=1007757')).json();
+  var rs=(rv.data&&rv.data.sources)||[];
+  log('log1','Rivestream citadel sources='+rs.length+': '+rs.map(function(s){ return s.quality; }).join(' | '));
+  var same=rs.length>0&&stripQuery(rs[0].url)===stripQuery(cit.url);
+  log('log1','Rivestream path == ThugTV Citadel path: '+same+'  (same muxed file, labels differ)');
+  log('log1','Subtitles from ThugTV: '+(cit.subtitles||[]).length);
+  S1.subs=cit.subtitles||[]; S1.url=cit.url; S1.state.selectedLang='eng';
+  startMuxed(v, S1, 'log1');
+}
+function startMuxed(video, S, logId){
+  if(S.hls){ try{ S.hls.destroy(); }catch(e){} }
+  attachTracks(video, S.subs, S.capIdx);
+  var hls=new Hls({enableWorker:true, fLoader:makePidLoader(S.state)});
+  S.hls=hls;
+  hls.on(Hls.Events.MANIFEST_PARSED, function(){ log(logId,'MANIFEST_PARSED'); logHlsState(logId,hls,video,'after parse:'); video.play().catch(function(e){ log(logId,'play() rejected: '+e.message); }); });
+  hls.on(Hls.Events.ERROR, function(ev,d){ log(logId,'hls ERROR type='+d.type+' details='+d.details+' fatal='+d.fatal+' responseCode='+(d.response?d.response.code:'')); });
+  hls.on(Hls.Events.FRAG_LOADED, function(ev,d){ if(S.state.lastFilter&&S.state.lastFilter.pmt){ var f=S.state.lastFilter; log(logId,'frag filtered: keepPid='+f.keepPid+' kept='+f.kept+' dropped='+f.dropped+' PMT='+JSON.stringify(f.pmt.streams.map(function(s){return s.lang+':0x'+s.pid.toString(16);}))+ ' filterLang='+S.state.selectedLang); S.state.lastFilter=null; } });
+  hls.loadSource(proxied(S.url));
+  hls.attachMedia(video);
+  log(logId,'Playing via PID-filter loader, selectedLang='+S.state.selectedLang+' (hls.js 1.5.13, stock config otherwise).');
+}
+function switchMuxed(lang){
+  var v=document.getElementById('v1');
+  var t0=v.currentTime;
+  log('log1','SWITCH to '+lang+': time before='+t0.toFixed(1)+' (must NOT restart to 0)');
+  S1.state.selectedLang=lang;
+  if(S1.hls){ S1.hls.stopLoad(); S1.hls.startLoad(Math.max(0,t0-0.5)); }
+  setTimeout(function(){ logHlsState('log1',S1.hls,v,'3s after switch to '+lang+':'); log('log1','PMT map: '+JSON.stringify(S1.state.pmtMap)); },3000);
+}
+
+/* ---------- Section 2: distinct-URL via Castle API ---------- */
+var S2={hls:null,streams:[],subs:[],capIdx:0};
+async function resolveCastle(){
+  log('log2','Resolving Fight Club 550 via Castle API (nocache)…');
+  var d=await (await fetch(CASTLE_API+'/api/streams/castletv/movie/550?nocache=1',{headers:{Origin:'https://msohaib012.github.io'}})).json();
+  S2.streams=d.streams||[];
+  log('log2','Castle count='+d.count+' streams:');
+  S2.streams.forEach(function(s){ log('log2','  '+s.name+' | '+shortUrl(s.url)); });
+  var paths={}; S2.streams.forEach(function(s){ var p=stripQuery(s.url); paths[p]=(paths[p]||0)+1; });
+  log('log2','Distinct URL paths: '+Object.keys(paths).length+' of '+S2.streams.length+' streams (distinct-URL mechanism if >1).');
+  playCastle('Hindi');
+}
+function playCastle(label){
+  var v=document.getElementById('v2');
+  var t0=v.currentTime||0, hadStarted=v.currentTime>0||!v.paused;
+  var pick=S2.streams.find(function(s){ return s.name.indexOf('['+label+']')!==-1; });
+  if(!pick){ log('log2','No stream for ['+label+']'); return; }
+  log('log2','SWITCH to ['+label+']: time before='+t0.toFixed(1)+' (resume target, must NOT restart to 0)');
+  if(S2.hls){ try{ S2.hls.destroy(); }catch(e){} }
+  S2.subs=pick.subtitles||[];
+  attachTracks(v, S2.subs, S2.capIdx);
+  var hls=new Hls({enableWorker:true}); S2.hls=hls;
+  hls.on(Hls.Events.MANIFEST_PARSED, function(){ log('log2','MANIFEST_PARSED ['+label+']'); if(t0>1){ v.currentTime=t0; log('log2','seeked to '+t0.toFixed(1)); } v.play().catch(function(e){ log('log2','play() rejected: '+e.message); }); });
+  hls.on(Hls.Events.ERROR, function(ev,d){ log('log2','hls ERROR type='+d.type+' details='+d.details+' fatal='+d.fatal); });
+  hls.loadSource(proxied(pick.url));
+  hls.attachMedia(v);
+  setTimeout(function(){ logHlsState('log2',S2.hls,v,'3s after switch to ['+label+']:'); },3000);
+}
+function switchCastle(label){ playCastle(label); }
+
+/* ---------- Section 3: auto-detect via Castle API (Swapped) ---------- */
+var S3={hls:null,state:{selectedLang:'eng',pmtMap:{},lastFilter:null},streams:[],mode:null,subs:[],capIdx:0};
+async function resolveAuto(){
+  log('log3','Resolving Swapped 1007757 via Castle API (nocache)…');
+  var d=await (await fetch(CASTLE_API+'/api/streams/castletv/movie/1007757?nocache=1',{headers:{Origin:'https://msohaib012.github.io'}})).json();
+  S3.streams=d.streams||[];
+  S3.streams.forEach(function(s){ log('log3','  '+s.name+' | '+shortUrl(s.url)); });
+  var en=S3.streams.find(function(s){ return s.name.indexOf('[English]')!==-1; });
+  var hi=S3.streams.find(function(s){ return s.name.indexOf('[Hindi]')!==-1; });
+  if(en&&hi){
+    var samePath=stripQuery(en.url)===stripQuery(hi.url);
+    log('log3','EN path == HI path: '+samePath);
+    if(samePath){ S3.mode='muxed'; log('log3','DECISION: MUXED file — PID-filter loader (same as section 1), starting with English.'); S3.url=en.url; S3.subs=en.subtitles||[]; startAutoMuxed(); }
+    else { S3.mode='distinct'; log('log3','DECISION: DISTINCT files — URL switch. Playing English URL.'); playAutoDistinct('English'); }
+  } else { log('log3','Could not find both EN and HI streams — cannot auto-detect.'); }
+}
+function startAutoMuxed(){
+  var v=document.getElementById('v3');
+  if(S3.hls){ try{ S3.hls.destroy(); }catch(e){} }
+  attachTracks(v, S3.subs, S3.capIdx);
+  var hls=new Hls({enableWorker:true, fLoader:makePidLoader(S3.state)}); S3.hls=hls;
+  hls.on(Hls.Events.MANIFEST_PARSED, function(){ log('log3','MANIFEST_PARSED'); logHlsState('log3',hls,v,'after parse:'); v.play().catch(function(e){ log('log3','play() rejected: '+e.message); }); });
+  hls.on(Hls.Events.ERROR, function(ev,d){ log('log3','hls ERROR type='+d.type+' details='+d.details+' fatal='+d.fatal); });
+  hls.on(Hls.Events.FRAG_LOADED, function(){ if(S3.state.lastFilter&&S3.state.lastFilter.pmt){ var f=S3.state.lastFilter; log('log3','frag filtered: keepPid='+f.keepPid+' kept='+f.kept+' dropped='+f.dropped+' PMT='+JSON.stringify(f.pmt.streams.map(function(s){return s.lang+':0x'+s.pid.toString(16);}))+ ' filterLang='+S3.state.selectedLang); S3.state.lastFilter=null; } });
+  hls.loadSource(proxied(S3.url)); hls.attachMedia(v);
+}
+function switchAuto(lang){
+  if(S3.mode!=='muxed'){ log('log3','Auto mode is not muxed ('+S3.mode+') — PID switch unavailable; use the URL-switch button.'); return; }
+  var v=document.getElementById('v3'), t0=v.currentTime;
+  log('log3','SWITCH (PID) to '+lang+': time before='+t0.toFixed(1));
+  S3.state.selectedLang=lang;
+  if(S3.hls){ S3.hls.stopLoad(); S3.hls.startLoad(Math.max(0,t0-0.5)); }
+  setTimeout(function(){ logHlsState('log3',S3.hls,v,'3s after PID switch to '+lang+':'); },3000);
+}
+function playAutoDistinct(label){
+  var v=document.getElementById('v3'), t0=v.currentTime||0;
+  var pick=S3.streams.find(function(s){ return s.name.indexOf('['+label+']')!==-1; });
+  if(!pick){ log('log3','No stream for ['+label+']'); return; }
+  log('log3','SWITCH (URL) to ['+label+']: time before='+t0.toFixed(1));
+  if(S3.hls){ try{ S3.hls.destroy(); }catch(e){} }
+  attachTracks(v, pick.subtitles||[], S3.capIdx);
+  var hls=new Hls({enableWorker:true}); S3.hls=hls;
+  hls.on(Hls.Events.MANIFEST_PARSED, function(){ if(t0>1) v.currentTime=t0; v.play().catch(function(e){ log('log3','play() rejected: '+e.message); }); });
+  hls.on(Hls.Events.ERROR, function(ev,d){ log('log3','hls ERROR type='+d.type+' details='+d.details+' fatal='+d.fatal); });
+  hls.loadSource(proxied(pick.url)); hls.attachMedia(v);
+  setTimeout(function(){ logHlsState('log3',S3.hls,v,'3s after URL switch:'); },3000);
+}
+function switchAutoDistinct(label){ if(S3.mode==='distinct') playAutoDistinct(label); else log('log3','Auto mode is muxed — URL switch is the wrong mechanism here; use the PID buttons.'); }
+</script>
+</body>
+</html>
