@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.120</title>
+<title>Nova Player — v6.121</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -1137,7 +1137,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.120"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.121"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1375,7 +1375,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes added v6.121, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -3040,6 +3040,326 @@ var hlsWaitSeq = 0, hlsWaitN = 0;
    (level 4 retries, frag 6 retries, 20s frag timeout, 64s retry cap).
    Caps below keep slow-mobile loads working (8s timeouts) but move on
    to the next server in seconds instead of a minute. */
+/* ============ v6.121 (TEST player only): spoken-language switching for
+   native HLS lanes (Prime/Castle, Rivestream, ThugTV/Citadel). Ported
+   verbatim in mechanism from the Dec 7 spike
+   (~/workspace/lang-switch-spike-20261207/index.html, commit 380fea60)
+   + its evidence note, and PROVEN in the cloud browser the same day:
+   muxed PID-filter switching EN->HI->TA->TE on Swapped 1007757
+   (times advanced, no restart, no MSE errors, PMT eng257/hin258/
+   tam259/tel260, hls.audioTracks=0 throughout); distinct-URL Castle
+   switching HI->TE->ML->KN on Fight Club 550 (resumed near the saved
+   position). Listening proof exists separately: PID 0x101 speaks
+   English, 0x102 Hindi, same scene — the filter changes the SPOKEN
+   language, not just the label.
+   WHY: provider labels lie. ThugTV/Rivestream return one stream entry
+   per label for the SAME muxed file (same path, several audio PIDs);
+   the old Audio menu reloaded that same URL, so the default PID
+   always played. Castle returns distinct files per languageId for
+   some titles and one muxed file for others — per-title, not
+   per-lane — so detection is PATH-based (never label-presence-based:
+   the spike's Section 3 auto-detect failed exactly because Castle
+   returned only 2 English-labelled entries that moment and labels
+   rotate per request). A lane returning ONE label gets a PMT probe
+   of its first segment: the ISO-639 languages inside the file are
+   exposed as switchable languages. The filter is a pass-through
+   whenever a segment has no PMT or only one audio PID, so it is
+   safe on every native HLS load. hls.js stays 1.5.13 (spike-proven);
+   the page loads hls.js@1 — the fLoader API used here is the stable
+   1.x loader API. Embed lanes keep their own UI: no language UI
+   is added on them, and nothing here touches the Nxsha geometry,
+   server order, sandbox values, or subtitle behaviour. ============ */
+var LANG3 = { en:"eng", hi:"hin", ur:"urd", ta:"tam", te:"tel", ml:"mal", kn:"kan", bn:"ben", mr:"mar", pa:"pan", gu:"guj", es:"spa", fr:"fra", de:"deu", it:"ita", ja:"jpn", pt:"por", tr:"tur", cs:"ces", hu:"hun", pl:"pol", ar:"ara", ru:"rus", ko:"kor", zh:"zho", da:"dan", nl:"nld", sv:"swe", no:"nor", fi:"fin", el:"ell", th:"tha", id:"ind", ms:"msa", vi:"vie", fil:"fil", uk:"ukr", he:"heb", fa:"fas", hr:"hrv", ro:"ron" };
+function langCode3(labelOrLang){
+  var c = canonLang(labelOrLang);
+  if (LANG3[c]) return LANG3[c];
+  var s = String(labelOrLang || "").toLowerCase().trim();
+  if (/^[a-z]{3}$/.test(s)) return s; /* already ISO-639-2/3 */
+  return "";
+}
+/* Unwrap the proxy legs so path comparison sees the REAL stream path:
+   ThugTV URLs are THUGTV_PROXY + "/proxy?url=<real>"; the WORKER leg
+   is "?url=<real>". Comparing wrapped URLs would call everything
+   "same path" and mis-detect every distinct lane as muxed. */
+function unwrapProxyUrl(u){
+  var s = String(u || "");
+  var m = s.match(/[?&]url=([^&]+)/);
+  if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return s; } }
+  return s;
+}
+function streamPathKey(u){
+  try { var x = new URL(unwrapProxyUrl(u)); return x.origin + x.pathname; } catch (e) {}
+  var s = unwrapProxyUrl(u).split("?")[0].split("#")[0];
+  return s;
+}
+/* ---------- MPEG-TS: CRC32 (poly 0x04C11DB7, init 0xFFFFFFFF, no xorout) — spike verbatim ---------- */
+var CRC_TABLE = (function(){ var t = [], i, j, c; for (i = 0; i < 256; i++) { c = i << 24; for (j = 0; j < 8; j++) { c = (c & 0x80000000) ? ((c << 1) ^ 0x04C11DB7) : (c << 1); } t[i] = c >>> 0; } return t; })();
+function crc32Mpeg(bytes){ var crc = 0xFFFFFFFF; for (var i = 0; i < bytes.length; i++) { crc = ((crc << 8) ^ CRC_TABLE[((crc >>> 24) ^ bytes[i]) & 0xFF]) >>> 0; } return crc >>> 0; }
+/* Parse PAT/PMT from a TS buffer. Returns {pmtPid, pcrPid, streams:[{type,pid,lang,esInfo}]} or null. */
+function parsePmt(buf){
+  var pmtPid = -1, programs = {};
+  var i = 0, start = 0;
+  while (start < buf.length && buf[start] !== 0x47) start++;
+  for (i = start; i + 188 <= buf.length; i += 188) {
+    var pkt = buf.subarray(i, i + 188);
+    var pid = ((pkt[1] & 0x1f) << 8) | pkt[2];
+    var pusi = !!(pkt[1] & 0x40);
+    var afc = (pkt[3] >> 4) & 3, off = 4;
+    if (afc === 2 || afc === 3) off += 1 + pkt[4];
+    if (pid === 0 && pusi) {
+      var ptr = pkt[off], sec = pkt.subarray(off + 1 + ptr);
+      if (sec.length >= 8) {
+        var secLen = ((sec[1] & 0x0f) << 8) | sec[2], pos = 8;
+        while (pos + 4 <= 3 + secLen - 4) { var prog = (sec[pos] << 8) | sec[pos + 1]; programs[prog] = ((sec[pos + 2] & 0x1f) << 8) | sec[pos + 3]; pos += 4; }
+      }
+    }
+  }
+  for (var k in programs) { pmtPid = programs[k]; break; }
+  if (pmtPid < 0) return null;
+  var acc = [], accLen = -1;
+  for (i = start; i + 188 <= buf.length && accLen !== 0; i += 188) {
+    var p2 = buf.subarray(i, i + 188);
+    var pid2 = ((p2[1] & 0x1f) << 8) | p2[2];
+    if (pid2 !== pmtPid) continue;
+    var pusi2 = !!(p2[1] & 0x40), afc2 = (p2[3] >> 4) & 3, off2 = 4;
+    if (afc2 === 2 || afc2 === 3) off2 += 1 + p2[4];
+    var payload = p2.subarray(off2);
+    if (pusi2) {
+      var ptr2 = payload[0]; payload = payload.subarray(1 + ptr2);
+      if (payload.length >= 3) accLen = (((payload[1] & 0x0f) << 8) | payload[2]) + 3;
+    }
+    for (var b = 0; b < payload.length && acc.length < accLen; b++) acc.push(payload[b]);
+    if (accLen > 0 && acc.length >= accLen) break;
+  }
+  if (accLen <= 0 || acc.length < accLen) return null;
+  var s = new Uint8Array(acc);
+  var progNum = (s[3] << 8) | s[4], ver = s[5], pcrPid = ((s[8] & 0x1f) << 8) | s[9];
+  var progInfoLen = ((s[10] & 0x0f) << 8) | s[11], pos2 = 12 + progInfoLen, streams = [];
+  var secLen2 = ((s[1] & 0x0f) << 8) | s[2];
+  while (pos2 + 5 <= 3 + secLen2 - 4) {
+    var st = s[pos2], epid = ((s[pos2 + 1] & 0x1f) << 8) | s[pos2 + 2], esLen = ((s[pos2 + 3] & 0x0f) << 8) | s[pos2 + 4];
+    var esInfo = s.slice(pos2 + 5, pos2 + 5 + esLen), lang = null, j = 0;
+    while (j + 2 <= esInfo.length) { var tag = esInfo[j], ln = esInfo[j + 1]; if (tag === 0x0A && ln >= 3) lang = String.fromCharCode(esInfo[j + 2], esInfo[j + 3], esInfo[j + 4]); j += 2 + ln; }
+    streams.push({ type: st, pid: epid, lang: lang, esInfo: Array.prototype.slice.call(esInfo) });
+    pos2 += 5 + esLen;
+  }
+  return { pmtPid: pmtPid, pcrPid: pcrPid, progNum: progNum, ver: ver, streams: streams };
+}
+function buildPmtSection(pmt, keepStream){
+  var body = [];
+  body.push((pmt.progNum >> 8) & 0xFF, pmt.progNum & 0xFF, pmt.ver, 0, 0);
+  body.push((pmt.pcrPid >> 13) & 0x1F | 0xE0, pmt.pcrPid & 0xFF, 0xF0, 0x00);
+  [keepStream[0], keepStream[1]].forEach(function(st){
+    body.push(st.type, (st.pid >> 8) & 0xFF | 0xE0, st.pid & 0xFF, (st.esInfo.length >> 8) & 0xFF | 0xF0, st.esInfo.length & 0xFF);
+    st.esInfo.forEach(function(x){ body.push(x); });
+  });
+  var secLen = body.length + 4;
+  var sec = [0x02, 0xB0 | ((secLen >> 8) & 0x0F), secLen & 0xFF].concat(body);
+  var crc = crc32Mpeg(new Uint8Array(sec));
+  sec.push((crc >>> 24) & 0xFF, (crc >>> 16) & 0xFF, (crc >>> 8) & 0xFF, crc & 0xFF);
+  return new Uint8Array(sec);
+}
+/* Filter: keep PAT/SDT/PMT(video+selected audio only, PMT rewritten)/video/selected-audio. Pass-through when no PMT, no video PID, or the selected language is not in the PMT. */
+function filterTs(input, state){
+  var buf = input instanceof Uint8Array ? input : new Uint8Array(input);
+  var pmt = parsePmt(buf);
+  if (!pmt) { return { data: buf, info: { pmt: null, note: "NO PMT FOUND — pass-through" } }; }
+  var videoPid = -1, audioByLang = {};
+  pmt.streams.forEach(function(st){
+    if (st.type === 0x1B || st.type === 0x10) videoPid = st.pid;
+    else if (st.type === 0x0F || st.type === 0x03 || st.type === 0x04 || st.type === 0x11) { if (st.lang) audioByLang[st.lang] = st.pid; }
+  });
+  state.pmtMap = {}; Object.keys(audioByLang).forEach(function(l){ state.pmtMap[l] = audioByLang[l]; });
+  var keepPid = audioByLang[state.selectedLang];
+  var keepStreams = pmt.streams.filter(function(st){ return st.pid === videoPid || st.pid === keepPid; });
+  if (keepPid === undefined || videoPid < 0 || keepStreams.length < 2) {
+    return { data: buf, info: { pmt: pmt, note: "lang " + state.selectedLang + " not in PMT or no video PID — pass-through (all audio kept)" } };
+  }
+  var out = [], kept = 0, dropped = 0, pmtRewritten = 0;
+  var start = 0; while (start < buf.length && buf[start] !== 0x47) start++;
+  for (var i = start; i + 188 <= buf.length; i += 188) {
+    var pkt = buf.subarray(i, i + 188);
+    var pid = ((pkt[1] & 0x1f) << 8) | pkt[2];
+    if (pid === 0 || pid === 17) { out.push(pkt.slice()); kept++; continue; }
+    if (pid === pmt.pmtPid) {
+      var pusi = !!(pkt[1] & 0x40);
+      if (!pusi) { dropped++; continue; }
+      var cc = pkt[3] & 0x0F;
+      var sec = buildPmtSection(pmt, keepStreams);
+      var np = new Uint8Array(188); np[0] = 0x47; np[1] = 0x40 | ((pid >> 8) & 0x1F); np[2] = pid & 0xFF; np[3] = 0x10 | cc;
+      np[4] = 0x00; np.set(sec, 5); for (var q = 5 + sec.length; q < 188; q++) np[q] = 0xFF;
+      out.push(np); kept++; pmtRewritten++; continue;
+    }
+    if (pid === videoPid || pid === keepPid) { out.push(pkt.slice()); kept++; }
+    else dropped++;
+  }
+  var res = new Uint8Array(kept * 188), o = 0;
+  out.forEach(function(p){ res.set(p, o); o += 188; });
+  return { data: res, info: { pmt: pmt, keepPid: keepPid, kept: kept, dropped: dropped, pmtRewritten: pmtRewritten } };
+}
+function makePidLoader(state){
+  var Base = Hls.DefaultConfig.loader;
+  function PidLoader(config){ Base.call(this, config); }
+  PidLoader.prototype = Object.create(Base.prototype);
+  PidLoader.prototype.constructor = PidLoader;
+  PidLoader.prototype.load = function(context, config, callbacks){
+    var orig = callbacks.onSuccess;
+    var wrapped = {};
+    Object.keys(callbacks).forEach(function(k){ wrapped[k] = callbacks[k]; });
+    wrapped.onSuccess = function(response, stats, ctx, networkDetails){
+      try {
+        if (ctx && ctx.frag && response && response.data instanceof ArrayBuffer) {
+          var u8 = new Uint8Array(response.data);
+          if (u8.length > 0 && u8[0] === 0x47) {
+            var r = filterTs(u8, state);
+            state.lastFilter = r.info;
+            response.data = r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength);
+          }
+        }
+      } catch (e) { state.lastFilter = { error: String(e && e.message || e) }; }
+      orig(response, stats, ctx, networkDetails);
+    };
+    Base.prototype.load.call(this, context, config, wrapped);
+  };
+  return PidLoader;
+}
+/* Shared filter state: one per page, set from the picked stream on every
+   native lane load (computeLangInfo) and from the Audio menu on a PID
+   switch (selectAudio). Every native Hls instance (fresh + preload
+   adopt) is built with a loader bound to this object, so a switch
+   only changes this code and reloads fragments from the playhead. */
+var LANG_FILTER = { selectedLang: "eng", pmtMap: {}, lastFilter: null };
+var LANG_INFO = {};
+var CUR_LANG_INFO = null;
+var LANG_PROBE_BUSY = {};
+function langKeyFor(srvId){ return srvId + "|" + MEDIA_TYPE + ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE; }
+/* Path-based detection, per title+lane, from the PARSED streams:
+   same unwrapped path across labels => one muxed file (PID switch);
+   different paths => distinct files (URL switch); one/mixed shares
+   are recorded per language (entry.muxed). Labels are NEVER trusted
+   as separate tracks: only paths + PMT bytes decide. */
+function computeLangInfo(srvId, streams, pickIdx){
+  var key = langKeyFor(srvId);
+  var langs = [], seen = {}, paths = {}, pathList = [];
+  var i, st, code, pkey;
+  for (i = 0; i < streams.length; i++) {
+    st = streams[i];
+    if (!st.lang || /unknown/i.test(st.lang)) continue;
+    code = langCode3(st.lang);
+    if (!code) continue;
+    pkey = streamPathKey(st.url);
+    paths[code] = pkey;
+    if (pathList.indexOf(pkey) < 0) pathList.push(pkey);
+    if (!seen[code]) { seen[code] = true; langs.push({ code: code, label: st.lang, si: i, muxed: false }); }
+  }
+  var mode = "single";
+  if (langs.length >= 2) mode = (pathList.length <= 1) ? "muxed" : "distinct";
+  if (langs.length >= 2 && pathList.length > 1 && pathList.length < langs.length) mode = "mixed";
+  var pathCounts = {};
+  langs.forEach(function(l){ var p = paths[l.code]; pathCounts[p] = (pathCounts[p] || 0) + 1; });
+  langs.forEach(function(l){ l.muxed = pathCounts[paths[l.code]] >= 2; });
+  var info = { srvId: srvId, key: key, mode: mode, langs: langs, pmtLangs: null, probed: false, pickIdx: pickIdx || 0 };
+  LANG_INFO[key] = info; CUR_LANG_INFO = info;
+  var picked = streams[pickIdx || 0] || streams[0];
+  if (picked && picked.lang && !/unknown/i.test(picked.lang)) {
+    var pc = langCode3(picked.lang);
+    if (pc) LANG_FILTER.selectedLang = pc;
+  }
+  return info;
+}
+/* Fetch a manifest, take its first segment URI, and read only the
+   first ~75KB of that segment (PAT/PMT live at the head). Reader is
+   cancelled early: no full segment is downloaded. Silent on any
+   failure — the caller keeps the single-language UI. */
+function fetchFirstSegmentBytes(manifestUrl, done){
+  var ctl = null; try { ctl = new AbortController(); } catch (e) {}
+  var settled = false;
+  var to = setTimeout(function(){ try { if (ctl) ctl.abort(); } catch (e) {} fin(null); }, 6000);
+  function fin(v){ if (settled) return; settled = true; clearTimeout(to); done(v); }
+  fetch(manifestUrl, ctl ? { signal: ctl.signal, credentials: "omit" } : undefined).then(function(r){
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.text();
+  }).then(function(txt){
+    var lines = String(txt || "").split(/\r?\n/);
+    var seg = null;
+    for (var i = 0; i < lines.length; i++) { var ln = lines[i].trim(); if (ln && ln.charAt(0) !== "#") { seg = ln; break; } }
+    if (!seg) { fin(null); return; }
+    var segUrl = seg;
+    try { segUrl = new URL(seg, manifestUrl).href; } catch (e) {}
+    var ctl2 = null; try { ctl2 = new AbortController(); } catch (e) {}
+    var to2 = setTimeout(function(){ try { if (ctl2) ctl2.abort(); } catch (e) {} fin(null); }, 6000);
+    var chunks = [], total = 0, LIMIT = 188 * 400;
+    fetch(segUrl, ctl2 ? { signal: ctl2.signal, credentials: "omit" } : undefined).then(function(r2){
+      if (!r2.ok) throw new Error("http " + r2.status);
+      var reader = r2.body.getReader();
+      function finishBytes(){
+        clearTimeout(to2);
+        var out = new Uint8Array(total), o = 0;
+        chunks.forEach(function(c){ out.set(c, o); o += c.length; });
+        fin(out);
+      }
+      function pump(){
+        reader.read().then(function(res){
+          if (res.done) { finishBytes(); return; }
+          if (res.value) { chunks.push(res.value); total += res.value.length; }
+          if (total >= LIMIT) { try { reader.cancel(); } catch (e) {} finishBytes(); return; }
+          pump();
+        }).catch(function(){ clearTimeout(to2); fin(null); });
+      }
+      pump();
+    }).catch(function(){ clearTimeout(to2); fin(null); });
+  }).catch(function(){ fin(null); });
+}
+function probePmtLangs(srvId, stream, done){
+  if (!stream || !stream.url) { done([]); return; }
+  fetchFirstSegmentBytes(stream.url, function(bytes){
+    var langs = [];
+    try {
+      if (bytes && bytes.length > 188) {
+        var pmt = parsePmt(bytes);
+        if (pmt) {
+          var seen = {};
+          pmt.streams.forEach(function(s){
+            if ((s.type === 0x0F || s.type === 0x03 || s.type === 0x04 || s.type === 0x11) && s.lang && !seen[s.lang]) {
+              seen[s.lang] = true;
+              langs.push({ code: s.lang, label: prettyLang(s.lang, s.lang) });
+            }
+          });
+        }
+      }
+    } catch (e) {}
+    done(langs);
+  });
+}
+/* Single-label lanes only: probe the file's own PMT and expose the
+   ISO-639 languages actually inside it. Non-blocking, once per
+   title+lane; a failed probe leaves the UI exactly as before. */
+function maybeProbePmt(srvId){
+  try {
+    var info = CUR_LANG_INFO;
+    if (!info || info.srvId !== srvId || info.key !== langKeyFor(srvId)) return;
+    if (info.probed || info.langs.length >= 2) return;
+    var st = curStreams[info.pickIdx] || curStreams[0];
+    if (!st) return;
+    var decUrl = st.url; try { decUrl = decodeURIComponent(st.url); } catch (e) {}
+    if (!(st.force || st.format === "hls" || /\.m3u8/i.test(decUrl))) return;
+    if (LANG_PROBE_BUSY[info.key]) return;
+    LANG_PROBE_BUSY[info.key] = true;
+    probePmtLangs(srvId, st, function(langs){
+      LANG_PROBE_BUSY[info.key] = false;
+      info.probed = true;
+      if (langs && langs.length >= 2) {
+        info.pmtLangs = langs;
+        info.mode = "muxed";
+        var have = false, k;
+        for (k = 0; k < langs.length; k++) if (langs[k].code === LANG_FILTER.selectedLang) have = true;
+        if (!have) LANG_FILTER.selectedLang = langs[0].code;
+        try { refreshSettingsIfOpen(); } catch (e) {}
+        try { if (openPopId === "audioSheet") renderAudioSheet(); } catch (e) {}
+      }
+    });
+  } catch (e) {}
+}
 var HLS_OPTS = { maxBufferLength: 30, renderTextTracksNatively: false,
   manifestLoadingTimeOut: 20000, manifestLoadingMaxRetry: 1, manifestLoadingRetryDelay: 500,
   levelLoadingTimeOut: 20000, levelLoadingMaxRetry: 2, levelLoadingRetryDelay: 500, levelLoadingMaxRetryTimeout: 20000,
@@ -3085,7 +3405,7 @@ function playPickedStream(st, pos, autoplay){
     hlsWaitN = 0;
   } else hlsWaitN = 0;
   if (window.Hls && Hls.isSupported() && needsHls) {
-    hls = new Hls(st.slowFrag ? Object.assign({}, HLS_OPTS, { fragLoadingTimeOut: 20000, fragLoadingMaxRetry: 4, fragLoadingMaxRetryTimeout: 20000 }) : HLS_OPTS); /* v6.32: never render HLS subtitles natively (DEFAULT=YES rendition showed captions on Bolt); v6.116: relaxed fragment policy for slowFrag (ThugTV) streams only */
+    hls = new Hls(Object.assign({}, HLS_OPTS, st.slowFrag ? { fragLoadingTimeOut: 20000, fragLoadingMaxRetry: 4, fragLoadingMaxRetryTimeout: 20000 } : {}, { fLoader: makePidLoader(LANG_FILTER) })); /* v6.32: never render HLS subtitles natively (DEFAULT=YES rendition showed captions on Bolt); v6.116: relaxed fragment policy for slowFrag (ThugTV) streams only; v6.121: PID-filter loader (pass-through on non-muxed files) */
     hls.loadSource(st.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, function(){
@@ -3151,6 +3471,10 @@ function preloadNative(srvId, streams){
   if (hi >= 0) pick = list[hi];
   curStreams = list;
   curStreamIdx = list.indexOf(pick);
+  /* v6.121: detection for the preloaded lane (the adopt path never
+     runs playNative, so the filter state must be set here). */
+  computeLangInfo(srvId, list, curStreamIdx);
+  maybeProbePmt(srvId);
   if (pick.qual && !pick.force) qualityLabel = pick.qual;
   applyVideoPrefs();
   applySubsFor(pick);
@@ -3161,7 +3485,7 @@ function preloadNative(srvId, streams){
   if ((pick.force || pick.format === "hls" || /\.m3u8/i.test(decUrl)) && typeof window.Hls === "undefined") return;
   preload = { srvId: srvId, key: pick.url, hls: null };
   if (window.Hls && Hls.isSupported() && (pick.force || pick.format === "hls" || /\.m3u8/i.test(decUrl))) {
-    var ph = new Hls(HLS_OPTS);
+    var ph = new Hls(Object.assign({}, HLS_OPTS, { fLoader: makePidLoader(LANG_FILTER) })); /* v6.121: PID-filter loader, same shared state as the adopted load */
     preload.hls = ph;
     ph.loadSource(pick.url);
     ph.attachMedia(video);
@@ -3273,6 +3597,10 @@ function playNative(streams){
   curStreamIdx = curStreams.indexOf(pick);
   /* v6.6: MP4 lanes have no HLS levels; show the picked stream's quality. */
   if (pick.qual && !pick.force) qualityLabel = pick.qual;
+  /* v6.121: path-based language detection for THIS lane+title; a
+     single-label lane gets a PMT probe of its first segment. */
+  computeLangInfo(curServer, curStreams, curStreamIdx);
+  maybeProbePmt(curServer);
   playPickedStream(pick, resumePos, true); /* v6.111: resumePos is NOT consumed here — the seek is async (MANIFEST_PARSED/loadedmetadata/first 'playing'); clearing it now loses the position if this stream dies before playing. applyResumeSeek clears it only when playback is confirmed at the target; episode/launcher/embed resets clear it. */
   applyLaneChrome();
 }
@@ -4048,9 +4376,25 @@ function audioTracks(){
   (curStreams || []).forEach(function(st, i){
     if (!st.lang || /unknown/i.test(st.lang)) return;
     for (var k = 0; k < langs.length; k++) if (langs[k].lang === st.lang) return;
-    langs.push({ label: st.lang, lang: st.lang, kind: "stream", si: i, hi: -1 });
+    langs.push({ label: st.lang, lang: st.lang, code: langCode3(st.lang), muxed: false, kind: "stream", si: i, hi: -1 });
   });
-  if (langs.length) return langs;
+  if (langs.length) {
+    /* v6.121: mark the languages that share one muxed file — those
+       switch by PID filter, the rest by URL reload. */
+    var _info = CUR_LANG_INFO;
+    if (_info && _info.key === langKeyFor(curServer)) {
+      langs.forEach(function(l){
+        for (var _m = 0; _m < _info.langs.length; _m++) if (_info.langs[_m].code === l.code) l.muxed = _info.langs[_m].muxed;
+      });
+    }
+    return langs;
+  }
+  /* v6.121: PMT-probed languages on a single-label lane — the file
+     itself carries several dubs the provider listed as one stream. */
+  var _pinfo = CUR_LANG_INFO;
+  if (_pinfo && _pinfo.key === langKeyFor(curServer) && _pinfo.pmtLangs && _pinfo.pmtLangs.length) {
+    return _pinfo.pmtLangs.map(function(pl){ return { label: pl.label, lang: pl.code, code: pl.code, muxed: true, kind: "pmt", si: _pinfo.pickIdx, hi: -1 }; });
+  }
   if (hls && hls.audioTracks) {
     var seenLb = {};
     return hls.audioTracks.map(function(t, i){
@@ -4065,9 +4409,15 @@ function audioTracks(){
 function audioSelIdx(){
   var list = audioTracks();
   if (!list.length) return -1;
-  if (list[0].kind === "stream") {
-    for (var i = 0; i < list.length; i++) if (list[i].si === curStreamIdx) return i;
-    return -1;
+  if (list[0].kind === "stream" || list[0].kind === "pmt") {
+    /* v6.121: a muxed entry's row follows the PID filter's selected
+       language (curStreamIdx never moves on a PID switch); a
+       distinct-file entry follows the playing stream index. */
+    var _ci = -1, _a, _b;
+    for (_a = 0; _a < list.length; _a++) if (list[_a].si === curStreamIdx) { _ci = _a; break; }
+    if (_ci >= 0 && !list[_ci].muxed) return _ci;
+    for (_b = 0; _b < list.length; _b++) if (list[_b].muxed && list[_b].code === LANG_FILTER.selectedLang) return _b;
+    return _ci;
   }
   if (hls) {
     for (var j = 0; j < list.length; j++) if (list[j].hi === hls.audioTrack) return j;
@@ -4079,6 +4429,26 @@ function selectAudio(idx){
   var list = audioTracks();
   var t = list[idx];
   if (!t) return;
+  /* v6.121: MUXED switch — no reload, no restart, no caption reset.
+     The filter code changes and fragments reload from the playhead
+     (spike-proven: stopLoad/startLoad at currentTime - 0.5). */
+  if (t.code && (t.kind === "pmt" || t.muxed)) {
+    if (hls) {
+      var _t0 = video.currentTime;
+      LANG_FILTER.selectedLang = t.code;
+      try { hls.stopLoad(); hls.startLoad(Math.max(0, _t0 - 0.5)); } catch (e) {}
+      toast("Audio: " + t.label);
+      refreshSettingsIfOpen();
+      return;
+    }
+    /* No Hls instance yet (MP4 fallback path): fall through to the
+       stream reload below using this entry's stream index. */
+    var _wasPaused = video.paused, _pos = video.currentTime;
+    curStreamIdx = t.si;
+    playPickedStream(curStreams[t.si], _pos, !_wasPaused);
+    refreshSettingsIfOpen();
+    return;
+  }
   if (t.kind === "stream") {
     if (Date.now() - lastStreamSwitch < 600) return;
     lastStreamSwitch = Date.now();
