@@ -14,41 +14,57 @@
   html{overflow-x:hidden}
   .ambient{position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(112deg,#0a1a10 0%,#0d1f12 22%,#3c2c16 78%,#54401e 100%)}
   ::selection{background:var(--lime);color:#000}
-  /* ---- slim site header mock: icon order Search -> Save -> Bell (last) ---- */
-  #siteHeader{position:fixed;top:18px;left:0;right:0;z-index:100;display:flex;justify-content:center;pointer-events:none;padding:0 16px}
-  #navPill{pointer-events:auto;display:flex;align-items:center;gap:6px;background:rgba(12,12,14,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--border);border-radius:999px;padding:8px 10px;box-shadow:0 8px 32px rgba(0,0,0,.5);width:100%;max-width:640px}
-  #logo{display:inline-flex;align-items:center;gap:4px;padding:6px 14px 6px 10px;text-decoration:none}
-  #logo svg{width:40px;height:40px;display:block;filter:drop-shadow(0 2px 10px rgba(149,255,80,.35))}
-  #logoWord{font-family:'Baloo 2',sans-serif;font-weight:800;font-size:20px;letter-spacing:.01em;line-height:1;color:#fff}
+  /* ---- top header: ONLY the logo on one side and the bell on the other ---- */
+  #adminHeader{position:fixed;top:0;left:0;right:0;height:60px;z-index:100;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:rgba(5,5,5,.85);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--border)}
+  #logo{display:inline-flex;align-items:center;gap:4px;padding:6px 10px 6px 0;text-decoration:none}
+  #logo svg{width:34px;height:34px;display:block;filter:drop-shadow(0 2px 10px rgba(149,255,80,.35))}
+  #logoWord{font-family:'Baloo 2',sans-serif;font-weight:800;font-size:19px;letter-spacing:.01em;line-height:1;color:#fff}
   #logoWord .fx{color:var(--lime)}
-  #navFake{display:flex;align-items:center;gap:2px}
-  #navFake a{font-size:14px;font-weight:600;color:var(--muted);padding:9px 18px;border-radius:999px;text-decoration:none;white-space:nowrap}
-  #navFake a.active{color:#06130a;font-weight:700;background:var(--lime);box-shadow:0 0 18px rgba(149,255,80,.35)}
-  #navIcons{display:flex;align-items:center;gap:4px;margin-left:auto}
   .icon-btn{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--muted);cursor:pointer;padding:0;text-decoration:none}
   .icon-btn svg{width:19px;height:19px}
-  #adminTag{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#06130a;background:var(--lime);border-radius:999px;padding:6px 12px;white-space:nowrap}
-  @media(min-width:769px){
-    #siteHeader{justify-content:flex-end}
-    #navPill{width:auto;gap:2px;padding:3px 6px}
-    #navFake a{font-size:12px;padding:6px 10px}
-    #logo{font-size:14px;padding:3px 8px 3px 6px}
-    #logo svg{width:28px;height:28px}
-    #logoWord{font-size:15px}
-    .icon-btn{width:28px;height:28px}
-    .icon-btn svg{width:14px;height:14px}
-    #adminTag{font-size:11px;padding:4px 10px}
-  }
-  @media(max-width:768px){
-    #siteHeader{top:0;padding:0}
-    #navPill{max-width:none;border-radius:0;border:none;box-shadow:none;padding:10px 16px;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
-    #siteHeader::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,.55),transparent)}
-    #navFake{display:none}
-    #logo{padding-left:0}
-    main{max-width:none;width:100%}
-  }
+  /* Bell mirror: hidden until login; then a live mirror of the visitor bell. */
+  #bellWrap{position:relative;visibility:hidden}
+  body.authed #bellWrap{visibility:visible}
+  #bellBtn{position:relative;color:#fff}
+  #bellDot{position:absolute;top:4px;right:4px;width:11px;height:11px;border-radius:50%;background:#ff2d2d;border:2px solid #0c0c0e;display:none}
+  #bellDot.on{display:block}
+  /* ---- preview bubble: automatic, attached under the bell (mirror) ---- */
+  #preview{position:absolute;top:calc(100% + 10px);right:0;width:300px;max-width:82vw;background:var(--lime);color:#06130a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);padding:12px 34px 12px 12px;display:none;z-index:120;text-align:left}
+  #preview.show{display:block}
+  #previewTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(6,19,10,.65);margin-bottom:5px}
+  #previewTitle{font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px}
+  #previewMsg{font-size:13px;line-height:1.45;color:#123a1c;white-space:pre-wrap;word-break:break-word}
+  #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:#06130a;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+  #previewX svg{width:14px;height:14px}
+  /* ---- history popup: click-only, anchored under the bell (mirror) ---- */
+  #history{position:fixed;top:72px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 72px);min-height:260px;background:var(--lime);color:#0a0f0a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
+  #history.open{display:flex}
+  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 10px;border-bottom:1px solid rgba(6,19,10,.25)}
+  #historyHead b{font-size:15px;letter-spacing:.01em}
+  #historyClose{margin-left:auto;width:30px;height:30px;color:#0a0f0a}
+  #historyClose svg{width:15px;height:15px}
+  #historyList{overflow-y:auto;padding:6px 10px 12px 12px;flex:1;scrollbar-width:thin;scrollbar-color:rgba(6,19,10,.35) transparent;scrollbar-gutter:stable}
+  #historyList::-webkit-scrollbar{width:6px}
+  #historyList::-webkit-scrollbar-track{background:transparent}
+  #historyList::-webkit-scrollbar-thumb{background:rgba(6,19,10,.35);border-radius:999px}
+  .notice{border-bottom:1px solid rgba(6,19,10,.18);padding:12px 6px}
+  .notice:last-child{border-bottom:0}
+  .nTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(10,15,10,.65);margin-bottom:5px}
+  .nHead{font-size:15px;font-weight:700;line-height:1.3;margin-bottom:4px;word-break:break-word}
+  .nBody{font-size:13.5px;line-height:1.5;color:rgba(10,15,10,.88);white-space:pre-wrap;word-break:break-word}
+  .nLink{font-size:13px;margin-top:6px}
+  .nLink a{color:#0a0f0a;text-decoration:underline;text-underline-offset:2px}
+  #historyEmpty{color:rgba(10,15,10,.75);font-size:13px;line-height:1.5;text-align:center;padding:24px 12px}
+  /* ---- sidebar: one button now; future sections add a button + a page ---- */
+  #sidebar{position:fixed;left:0;top:60px;bottom:0;width:220px;z-index:90;display:none;flex-direction:column;gap:6px;padding:16px 12px;background:rgba(255,255,255,.03);border-right:1px solid var(--border)}
+  body.authed #sidebar{display:flex}
+  .side-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 12px 6px}
+  .side-btn{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;color:var(--muted);padding:11px 12px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font)}
+  .side-btn svg{width:18px;height:18px;flex:none}
+  .side-btn.active{background:var(--lime);color:#06130a}
   /* ---- layout ---- */
-  main{padding:96px 16px 40px;max-width:760px;width:100%;margin:0 auto}
+  main{padding:84px 16px 40px;max-width:760px;width:100%;margin:0 auto}
+  body.authed main{margin-left:220px;width:calc(100% - 220px);max-width:860px}
   h1{font-size:20px;margin:0 0 4px}
   .hint{font-size:13px;color:var(--muted);line-height:1.5}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin:14px 0}
@@ -66,7 +82,7 @@
   .status.ok{color:var(--lime)}
   .status.err{color:var(--danger)}
   /* ---- login ---- */
-  #loginWrap{min-height:calc(100vh - 96px);display:flex;align-items:center;justify-content:center}
+  #loginWrap{min-height:calc(100vh - 140px);display:flex;align-items:center;justify-content:center}
   #loginCard{width:100%;max-width:400px}
   /* ---- sent list ---- */
   .sent-head{display:flex;align-items:baseline;gap:10px}
@@ -85,22 +101,47 @@
   .footnote{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:6px}
   .topbar{display:flex;align-items:center;gap:10px;margin-bottom:4px}
   .topbar .spacer{flex:1}
+  @media(max-width:768px){
+    #adminHeader{height:56px;padding:0 12px}
+    #logo svg{width:30px;height:30px}
+    #logoWord{font-size:17px}
+    #history{top:64px;height:calc(50vh - 64px)}
+    /* Sidebar collapses into a compact top strip; content stays full-width. */
+    #sidebar{top:56px;left:0;right:0;width:auto;height:auto;flex-direction:row;align-items:center;gap:8px;padding:8px 12px;border-right:0;border-bottom:1px solid var(--border);background:rgba(5,5,5,.94)}
+    #sidebar .side-label{display:none}
+    .side-btn{width:auto;padding:9px 14px}
+    body.authed main{margin-left:0;width:100%;max-width:none;padding-top:128px}
+    main{padding-top:80px}
+  }
 </style>
 </head>
 <body>
 <div class="ambient" aria-hidden="true"></div>
-<header id="siteHeader">
-  <nav id="navPill" aria-label="Main">
-    <a id="logo" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L11 59 L21 59 L32 22 L43 59 L53 59 Z" fill="#95FF50"/><path d="M32 5 L53 59 L43 59 L32 22 Z" fill="#3a8f1e"/><path d="M22 20 L52 32 L22 44 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><circle cx="31" cy="29.5" r="2.2" fill="#0b0b0d"/><circle cx="37.5" cy="29.5" r="2.2" fill="#0b0b0d"/><path d="M31 34.5 Q34.5 38 38.5 34" stroke="#0b0b0d" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="logoWord"><b>Arena</b><span class="fx">Flix</span></span></a>
-    <div id="navFake"><a href="./" class="active">Home</a><a href="/movies">Movies</a><a href="/tv">TV Shows</a></div>
-    <div id="navIcons">
-      <span id="adminTag">Admin</span>
-      <button class="icon-btn" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
-      <button class="icon-btn" aria-label="My List" title="My List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></button>
-      <a class="icon-btn" href="#sent" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></a>
+<header id="adminHeader">
+  <a id="logo" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L11 59 L21 59 L32 22 L43 59 L53 59 Z" fill="#95FF50"/><path d="M32 5 L53 59 L43 59 L32 22 Z" fill="#3a8f1e"/><path d="M22 20 L52 32 L22 44 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><circle cx="31" cy="29.5" r="2.2" fill="#0b0b0d"/><circle cx="37.5" cy="29.5" r="2.2" fill="#0b0b0d"/><path d="M31 34.5 Q34.5 38 38.5 34" stroke="#0b0b0d" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="logoWord"><b>Arena</b><span class="fx">Flix</span></span></a>
+  <div id="bellWrap">
+    <button id="bellBtn" class="icon-btn" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="bellDot"></span></button>
+    <div id="preview" role="status">
+      <button id="previewX" aria-label="Dismiss"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <div id="previewTime"></div>
+      <div id="previewTitle"></div>
+      <div id="previewMsg"></div>
     </div>
-  </nav>
+  </div>
 </header>
+
+<!-- Bell-mirror history popup: opens ONLY on bell click, anchored under the bell. -->
+<section id="history" aria-label="Notification history">
+  <div id="historyHead"><b>Notifications</b><button id="historyClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div id="historyList"></div>
+</section>
+
+<!-- Sidebar: one button for now. To add a section later, add a .side-btn with
+     data-page="…" here and a matching <section class="page" data-page="…">. -->
+<aside id="sidebar" aria-label="Admin sections">
+  <div class="side-label">Admin</div>
+  <button class="side-btn active" data-page="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Notifications</button>
+</aside>
 
 <main>
   <!-- Login gate (DEMO ONLY — see the note on the card). -->
@@ -118,14 +159,14 @@
     </div>
   </div>
 
-  <!-- Panel (hidden until login). -->
-  <div id="panel" style="display:none">
+  <!-- Panel (hidden until login). The Notifications page opens by default. -->
+  <div id="panel" class="page" data-page="notifications" style="display:none">
     <div class="topbar">
       <h1 style="margin:0">Notifications</h1>
       <span class="spacer"></span>
       <button class="ghost" id="logoutBtn">Log out</button>
     </div>
-    <p class="hint">Send a broadcast to every visitor on the site. It appears as a popup under the bell, automatically, with no click needed.</p>
+    <p class="hint">Send a broadcast to every visitor on the site. It appears as a popup under the bell, automatically, with no click needed. The bell in the header above mirrors exactly what visitors see.</p>
 
     <div class="card">
       <h2>Send notification</h2>
@@ -154,10 +195,16 @@
   var DEMO_USER = 'admin';
   var DEMO_PASS = 'demo123'; // scratch-only demo gate; real credentials come later
   var SESSION_KEY = 'af_admin_demo_v1';
+  // Bell-mirror read state: SEPARATE keys from the demo page, so checking the
+  // mirror here never touches the demo page's state — and the mirror never
+  // sends view-count beacons, so his own checking never inflates view counts.
+  var LS_MSEEN = 'af_admin_mirror_seen_v1';
+  var LS_MDISM = 'af_admin_mirror_dismissed_v1';
   var RETENTION_MS = 30 * 24 * 3600 * 1000;
   var notices = [];
   var armedDelete = null;
   var armedTimer = null;
+  var mirrorOpen = false;
 
   var loginWrap = document.getElementById('loginWrap');
   var panel = document.getElementById('panel');
@@ -165,7 +212,17 @@
   var sendStatus = document.getElementById('sendStatus');
   var sentList = document.getElementById('sentList');
   var sentCount = document.getElementById('sentCount');
+  var bellBtn = document.getElementById('bellBtn');
+  var bellDot = document.getElementById('bellDot');
+  var preview = document.getElementById('preview');
+  var previewTime = document.getElementById('previewTime');
+  var previewTitle = document.getElementById('previewTitle');
+  var previewMsg = document.getElementById('previewMsg');
+  var historyEl = document.getElementById('history');
+  var historyList = document.getElementById('historyList');
 
+  function loadLS(k){ try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch(e){ return []; } }
+  function saveLS(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
   function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function relTime(ts){
     var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
@@ -184,8 +241,10 @@
     return list.filter(function(n){ return n.ts > cut; });
   }
   function showPanel(show){
+    document.body.classList.toggle('authed', show);
     loginWrap.style.display = show ? 'none' : 'flex';
     panel.style.display = show ? 'block' : 'none';
+    if (!show) { mirrorOpen = false; historyEl.classList.remove('open'); preview.classList.remove('show'); }
   }
   function doLogin(){
     var u = document.getElementById('loginUser').value.trim();
@@ -207,6 +266,89 @@
     showPanel(false);
   });
 
+  /* ---- sidebar page switching (generic: one button now, more later) ---- */
+  Array.prototype.forEach.call(document.querySelectorAll('.side-btn'), function(btn){
+    btn.addEventListener('click', function(){
+      Array.prototype.forEach.call(document.querySelectorAll('.side-btn'), function(b){ b.classList.toggle('active', b === btn); });
+      Array.prototype.forEach.call(document.querySelectorAll('.page'), function(p){
+        p.style.display = (p.getAttribute('data-page') === btn.getAttribute('data-page')) ? 'block' : 'none';
+      });
+    });
+  });
+
+  /* ---- bell mirror: same dot / preview / history behaviour visitors see ---- */
+  function renderMirrorBell(){
+    var seen = loadLS(LS_MSEEN);
+    var unread = fresh(notices).some(function(n){ return seen.indexOf(n.id) === -1; });
+    bellDot.classList.toggle('on', unread);
+  }
+  function renderMirrorPreview(){
+    var seen = loadLS(LS_MSEEN), dism = loadLS(LS_MDISM);
+    var list = fresh(notices);
+    if (!list.length) { previewTime.textContent = ''; preview.classList.remove('show'); return; }
+    var latest = list[0];
+    if (seen.indexOf(latest.id) !== -1 || dism.indexOf(latest.id) !== -1) {
+      previewTime.textContent = '';
+      preview.classList.remove('show');
+    } else {
+      previewTime.textContent = relTime(latest.ts);
+      previewTitle.textContent = latest.title;
+      previewMsg.textContent = latest.message;
+      preview.classList.add('show');
+    }
+  }
+  function renderMirrorHistory(){
+    var list = fresh(notices);
+    if (!list.length) {
+      historyList.innerHTML = '<div id="historyEmpty">No notices in the last 30 days.</div>';
+      return;
+    }
+    historyList.innerHTML = list.map(function(n){
+      var link = n.link ? '<div class="nLink"><a href="' + esc(n.link) + '" target="_blank" rel="noopener">Open link</a></div>' : '';
+      return '<article class="notice"><div class="nTime">' + esc(relTime(n.ts)) + '</div>'
+        + '<div class="nHead">' + esc(n.title) + '</div>'
+        + '<div class="nBody">' + esc(n.message) + '</div>' + link + '</article>';
+    }).join('');
+  }
+  function renderMirrorAll(){ renderMirrorBell(); renderMirrorPreview(); if (mirrorOpen) renderMirrorHistory(); }
+  function openMirrorHistory(){
+    mirrorOpen = true;
+    renderMirrorHistory();
+    historyEl.classList.add('open');
+    var seen = loadLS(LS_MSEEN), dism = loadLS(LS_MDISM);
+    fresh(notices).forEach(function(n){
+      if (seen.indexOf(n.id) === -1) seen.push(n.id);
+      if (dism.indexOf(n.id) === -1) dism.push(n.id);
+    });
+    saveLS(LS_MSEEN, seen); saveLS(LS_MDISM, dism);
+    preview.classList.remove('show');
+    renderMirrorBell();
+  }
+  function closeMirrorHistory(){
+    mirrorOpen = false;
+    historyEl.classList.remove('open');
+  }
+  bellBtn.addEventListener('click', function(){
+    if (mirrorOpen) closeMirrorHistory(); else openMirrorHistory();
+  });
+  document.getElementById('historyClose').addEventListener('click', closeMirrorHistory);
+  document.getElementById('previewX').addEventListener('click', function(e){
+    e.stopPropagation();
+    // X clears the preview AND the red dot: mark ALL currently fetched
+    // notices read (mirror keys only — the demo page's state is untouched).
+    var dism = loadLS(LS_MDISM), seen = loadLS(LS_MSEEN);
+    fresh(notices).forEach(function(n){
+      if (dism.indexOf(n.id) === -1) dism.push(n.id);
+      if (seen.indexOf(n.id) === -1) seen.push(n.id);
+    });
+    saveLS(LS_MDISM, dism);
+    saveLS(LS_MSEEN, seen);
+    preview.classList.remove('show');
+    renderMirrorBell();
+  });
+  preview.addEventListener('click', function(){ openMirrorHistory(); });
+
+  /* ---- sent list ---- */
   function renderList(){
     var list = fresh(notices);
     sentCount.textContent = list.length ? list.length + (list.length === 1 ? ' notice' : ' notices') : '';
@@ -228,7 +370,7 @@
       btn.addEventListener('click', function(){ onDeleteClick(btn.getAttribute('data-del'), btn); });
     });
   }
-  function tickTimes(){ if (panel.style.display !== 'none') renderList(); }
+  function tickTimes(){ if (panel.style.display !== 'none') { renderList(); renderMirrorAll(); } }
 
   function fetchNotices(){
     return fetch(API + '/api/notices', { cache: 'no-store' })
@@ -236,6 +378,7 @@
       .then(function(data){
         notices = Array.isArray(data.notices) ? data.notices : [];
         renderList();
+        renderMirrorAll();
       })
       .catch(function(){ sendStatus.textContent = 'Could not reach the server. Check your connection and try again.'; sendStatus.className = 'status err'; });
   }
@@ -296,6 +439,7 @@
         if (res.status === 200) {
           notices = notices.filter(function(n){ return n.id !== id; });
           renderList();
+          renderMirrorAll();
           sendStatus.textContent = 'Deleted — removed from history and will stop showing as a popup.';
           sendStatus.className = 'status ok';
         } else {
