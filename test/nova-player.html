@@ -39,10 +39,38 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
 #vw:fullscreen{background:#000}
 #vw:fullscreen video{width:100%;height:100%}
 #vid,#frm{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
-/* v6.120: Nxsha-only landscape box — see the v6.120 comment block.
+/* v6.121 (TEST player only): Nxsha box TOP-ALIGNED + fullscreen
+   fallback — supersedes the v6.120 centering (see the v6.120 comment
+   block for history). His phone screenshot of v6.120 on 277222 S1E1
+   showed the centered box floating mid-screen with big black gaps
+   above and below. The box now sits at the top of the #vw frame area
+   (top:0/left:0/width:100%/aspect-ratio 16/9, transform:none) — a
+   normal 16/9 video at the top of a portrait screen, black space only
+   below. #topbar is an absolute overlay (transparent on embed lanes),
+   so top:0 is the same anchor every other embed lane uses at inset:0.
    Specificity (1,1,0) beats #frm (1,0,0); every inset side is set
-   explicitly so inset:0 above cannot leak through. */
-#frm.nxsha-box{top:50%;left:50%;right:auto;bottom:auto;width:min(100%,calc(100dvh * 16 / 9));height:auto;aspect-ratio:16/9;transform:translate(-50%,-50%)}
+   explicitly so inset:0 above cannot leak through. transform:none
+   also removes the transform that sat ON the iframe itself in v6.120
+   (see fullscreen note below).
+   FULLSCREEN root cause (inspected, not guessed): the iframe ALREADY
+   carried allowfullscreen + allow="autoplay; fullscreen;
+   encrypted-media; picture-in-picture" (line 891, UNCHANGED — the
+   sandbox value is unchanged too, no allow-modals added), and NO
+   ancestor of #frm has a transform/filter (checked: #vw and body;
+   transforms live only on sibling overlays like #topbar.hide /
+   #centerCtl). The remaining reason Nxsha's own fullscreen button
+   visibly does nothing is inside the cross-origin player: its
+   fullscreen target fills the iframe viewport, i.e. the box itself
+   — unobservable from outside and not fixable from outside.
+   Fallback, NO new button: on the Nxsha lane only, #vw gets
+   .nxsha-fs and Nova's EXISTING #btnFs button (toggleFullscreen ->
+   #vw.requestFullscreen, landscape lock on change) is the one
+   control left visible in #botblock; it fullscreens the whole frame
+   container, box included. */
+#frm.nxsha-box{top:0;left:0;right:auto;bottom:auto;width:100%;height:auto;aspect-ratio:16/9;transform:none}
+#vw.nxsha-fs #botblock > :not(#ctlRow){display:none !important}
+#vw.nxsha-fs #ctlRow > :not(#btnFs){display:none !important}
+#vw.nxsha-fs #ctlRow{justify-content:flex-end}
 #vid{object-fit:contain}
 /* v6.78: tap shield — a transparent layer over the video surface (DOM
    order: above the video, below the embed frame, below every bar/overlay).
@@ -1375,7 +1403,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes added v6.121, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -2704,8 +2732,12 @@ function stopAll(keepMedia){
 function applyLaneChrome(){
   var emb = !!isEmbedLane();
   $("vw").classList.toggle("embed", emb);
+  /* v6.121: Nxsha-only fullscreen fallback — .nxsha-fs leaves Nova's
+     existing #btnFs as the sole visible botblock control (see the
+     CSS note above #frm.nxsha-box). Every other lane is untouched. */
+  $("vw").classList.toggle("nxsha-fs", emb && curServer === "nxsha");
   if (emb) {
-    $("botblock").classList.add("hidden");
+    $("botblock").classList.toggle("hidden", curServer !== "nxsha");
     $("centerCtl").classList.add("hidden");
     $("btnBack").classList.add("hidden");
     $("btnCloudTop").classList.remove("hidden");
