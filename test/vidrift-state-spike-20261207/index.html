@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>VidRift server-state dump — Orion check (NOT live)</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:16px}button{margin:4px;padding:8px 12px}iframe{width:640px;height:360px;max-width:100%;background:#000}pre{background:#222;padding:10px;white-space:pre-wrap;word-break:break-word}.row{display:flex;gap:16px;flex-wrap:wrap}.box{flex:1;min-width:320px}</style></head>
+<body>
+<h1>VidRift server-state dump — Orion check (NOT live)</h1>
+<p>Uses the documented postMessage API: send <code>vidrift:get-state</code>, read <code>vidrift:state</code> servers/sources. No stream URLs are ever logged — only server/source labels, values and states.</p>
+<div class="row">
+<div class="box"><h2>550 Fight Club (movie)</h2><iframe id="f550" src="https://embed.vidrift.net/embed/movie/550?exit=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f550')">Get state 550</button><button onclick="tryOrion('f550')">Try set Orion 550</button><pre id="log550">waiting…</pre></div>
+<div class="box"><h2>1396 Breaking Bad S1E1 (TV)</h2><iframe id="f1396" src="https://embed.vidrift.net/embed/tv/1396/1/1?exit=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f1396')">Get state 1396</button><button onclick="tryOrion('f1396')">Try set Orion 1396</button><pre id="log1396">waiting…</pre></div>
+<div class="box"><h2>1726 Iron Man (movie)</h2><iframe id="f1726" src="https://embed.vidrift.net/embed/movie/1726?exit=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f1726')">Get state 1726</button><button onclick="tryOrion('f1726')">Try set Orion 1726</button><pre id="log1726">waiting…</pre></div>
+</div>
+<h2>All messages (sanitized: labels/values/states only)</h2>
+<pre id="all">waiting for postMessage…</pre>
+<script>
+const logs={};
+function out(id,line){const el=document.getElementById('log'+id.slice(1));el.textContent+=(el.textContent==='waiting…'?'':"\n")+line;}
+function sanitize(v){
+  if(Array.isArray(v))return v.map(sanitize);
+  if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v)){if(/url|src|file|href|token|sig/i.test(k))o[k]='[hidden]';else o[k]=sanitize(v[k]);}return o;}
+  return v;
+}
+window.addEventListener('message',e=>{
+  const d=e.data; if(!d||typeof d!=='object')return;
+  const type=d.type||d.action||'(no type)';
+  const line='['+new Date().toLocaleTimeString()+'] origin='+e.origin+' type='+type+' keys='+Object.keys(d).join(',');
+  document.getElementById('all').textContent=(document.getElementById('all').textContent==='waiting for postMessage…'?'':document.getElementById('all').textContent+"\n")+line+"\n"+JSON.stringify(sanitize(d),null,1);
+  for(const id of ['f550','f1396','f1726']){
+    const fr=document.getElementById(id);
+    if(e.source===fr.contentWindow){ out(id,line); if(d.servers)out(id,'SERVERS: '+JSON.stringify(sanitize(d.servers))); if(d.sources)out(id,'SOURCES: '+JSON.stringify(sanitize(d.sources))); if(d.server)out(id,'CURRENT SERVER: '+JSON.stringify(sanitize(d.server))); if(d.source)out(id,'CURRENT SOURCE: '+JSON.stringify(sanitize(d.source))); }
+  }
+});
+function ask(id){const fr=document.getElementById(id);fr.contentWindow.postMessage({type:'vidrift:get-state'},'*');fr.contentWindow.postMessage('vidrift:get-state','*');out(id,'sent get-state');}
+function tryOrion(id){const fr=document.getElementById(id);fr.contentWindow.postMessage({type:'vidrift:set',server:'orion'},'*');fr.contentWindow.postMessage({type:'vidrift:set',data:{server:'orion'}},'*');out(id,'sent set orion (two shapes)');setTimeout(()=>ask(id),4000);}
+window.addEventListener('load',()=>{setTimeout(()=>{ask('f550');ask('f1396');ask('f1726');},3000);});
+</script>
+</body></html>
