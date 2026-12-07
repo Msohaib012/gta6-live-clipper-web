@@ -12,6 +12,15 @@
 <div class="box"><h2>1726 Iron Man (movie)</h2><iframe id="f1726" src="https://embed.vidrift.net/embed/movie/1726?exit=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
 <button onclick="ask('f1726')">Get state 1726</button><button onclick="tryOrion('f1726')">Try set Orion 1726</button><pre id="log1726">waiting…</pre></div>
 </div>
+<h2>Rift (FlixHUB brand) — same titles, same state dump</h2>
+<div class="row">
+<div class="box"><h2>550 Rift</h2><iframe id="f550r" src="https://embed.vidrift.net/embed/movie/550?brand=FlixHUB&download=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f550r')">Get state 550R</button><button onclick="tryOrion('f550r')">Try set Orion 550R</button><pre id="log550r">waiting…</pre></div>
+<div class="box"><h2>1396 Rift</h2><iframe id="f1396r" src="https://embed.vidrift.net/embed/tv/1396/1/1?brand=FlixHUB&download=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f1396r')">Get state 1396R</button><button onclick="tryOrion('f1396r')">Try set Orion 1396R</button><pre id="log1396r">waiting…</pre></div>
+<div class="box"><h2>1726 Rift</h2><iframe id="f1726r" src="https://embed.vidrift.net/embed/movie/1726?brand=FlixHUB&download=1" allow="autoplay; fullscreen" allowfullscreen></iframe><br>
+<button onclick="ask('f1726r')">Get state 1726R</button><button onclick="tryOrion('f1726r')">Try set Orion 1726R</button><pre id="log1726r">waiting…</pre></div>
+</div>
 <h2>All messages (sanitized: labels/values/states only)</h2>
 <pre id="all">waiting for postMessage…</pre>
 <script>
@@ -27,13 +36,13 @@ window.addEventListener('message',e=>{
   const type=d.type||d.action||'(no type)';
   const line='['+new Date().toLocaleTimeString()+'] origin='+e.origin+' type='+type+' keys='+Object.keys(d).join(',');
   document.getElementById('all').textContent=(document.getElementById('all').textContent==='waiting for postMessage…'?'':document.getElementById('all').textContent+"\n")+line+"\n"+JSON.stringify(sanitize(d),null,1);
-  for(const id of ['f550','f1396','f1726']){
+  for(const id of ['f550','f1396','f1726','f550r','f1396r','f1726r']){
     const fr=document.getElementById(id);
-    if(e.source===fr.contentWindow){ out(id,line); if(d.servers)out(id,'SERVERS: '+JSON.stringify(sanitize(d.servers))); if(d.sources)out(id,'SOURCES: '+JSON.stringify(sanitize(d.sources))); if(d.server)out(id,'CURRENT SERVER: '+JSON.stringify(sanitize(d.server))); if(d.source)out(id,'CURRENT SOURCE: '+JSON.stringify(sanitize(d.source))); }
+    if(e.source===fr.contentWindow){ out(id,line); if(d.servers)out(id,'SERVERS: '+JSON.stringify(sanitize(d.servers))); if(d.sources)out(id,'SOURCES: '+JSON.stringify(sanitize(d.sources))); if(d.server)out(id,'CURRENT SERVER: '+JSON.stringify(sanitize(d.server))); if(d.source)out(id,'CURRENT SOURCE: '+JSON.stringify(sanitize(d.source))); if(d.audios)out(id,'AUDIOS: '+JSON.stringify(sanitize(d.audios))); if(d.audio)out(id,'CURRENT AUDIO: '+JSON.stringify(sanitize(d.audio))); if(d.qualities)out(id,'QUALITIES: '+JSON.stringify(sanitize(d.qualities))); }
   }
 });
 function ask(id){const fr=document.getElementById(id);fr.contentWindow.postMessage({type:'vidrift:get-state'},'*');fr.contentWindow.postMessage('vidrift:get-state','*');out(id,'sent get-state');}
 function tryOrion(id){const fr=document.getElementById(id);fr.contentWindow.postMessage({type:'vidrift:set',server:'orion'},'*');fr.contentWindow.postMessage({type:'vidrift:set',data:{server:'orion'}},'*');out(id,'sent set orion (two shapes)');setTimeout(()=>ask(id),4000);}
-window.addEventListener('load',()=>{setTimeout(()=>{ask('f550');ask('f1396');ask('f1726');},3000);});
+window.addEventListener('load',()=>{setTimeout(()=>{ask('f550');ask('f1396');ask('f1726');ask('f550r');ask('f1396r');ask('f1726r');},3000);});
 </script>
 </body></html>
