@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.127</title>
+<title>Nova Player — v6.128</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -135,10 +135,15 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    vidrift/rift/vidly (same button, same lock; their own in-player
    fullscreen is untouched), and #botblock is tap-transparent on
    fallback lanes so the embed's own bottom bar receives taps in
-   landscape (see the .lane-fs note above #frm.nxsha-scale). */
+   landscape (see the .lane-fs note above #frm.nxsha-scale).
+   v6.128 (his order 14:20 PKT): Rift and Vidly lanes REMOVED
+   entirely — Vidrift stays as the only one of the three. Menu
+   entries, embed-URL branches, sandbox/fallback entries and the
+   Vidly-only :not() lift rule are gone; Vidrift's sandbox, lift
+   and playback are untouched, as is every other lane. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
-   (v6.121) to nxsha + vidrift + rift + vidly. Same mechanics: only
+   (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
    Nova's existing #btnFs stays visible in #botblock. AND #botblock
    is tap-transparent on fallback lanes (pointer-events:none, #btnFs
    keeps auto via .cbtn) so the embed's OWN bottom bar receives taps
@@ -170,10 +175,12 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    bottom is 96px there (button bottom edge 108px up with the
    12px #botblock padding; 28px-tall .cbtn) — same placement,
    20px higher, so it touches no part of the bar. Portrait Nxsha
-   uses the plain 64px lift like Vidrift/Rift. */
+   uses the plain 64px lift like Vidrift.
+   v6.128 (his order 14:20 PKT): Rift and Vidly lanes REMOVED —
+   the Vidly-only :not() lift rule below is deleted with them;
+   .lane-fs lanes are now nxsha + vidrift only, both .lane-lifted. */
 #vw.lane-fs.lane-lifted #botblock{bottom:64px}
 @media (orientation:landscape) and (max-height:500px){
-  #vw.lane-fs:not(.lane-lifted) #botblock{bottom:64px}
   #vw.lane-fs.lane-lifted #botblock{bottom:76px}
   #vw.lane-fs.lane-nxsha #botblock{bottom:96px}
 }
@@ -1274,7 +1281,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.127"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.128"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1512,7 +1519,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only; v6.124: Nxsha frame inset (14px top/bottom) + landscape fallback (.lane-fs) for vidrift/rift/vidly + Nxsha landscape bottom-tap fix, TEST only; v6.125: Nxsha inset 14->28px + scale capped at 1.0 (layout width max(700, containerWidth)) + .lane-fs #botblock lifted 64px in landscape so Nova #btnFs no longer covers the embed's own fullscreen button, TEST only; v6.126: per-lane #btnFs placement — Nxsha same-row adjacent to its own button, Vidrift/Rift lifted above the bar, Vidly lift preserved, TEST only; v6.127: Nxsha same-row ABANDONED — Nxsha joins the Vidrift/Rift lift (96px in short landscape, 64px portrait) + landscape-only box extension (top -18px, height ch+54) so the header/bottom sit flush with the screen edges, TEST only) ============ */
+/* ============ servers — 11 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only; v6.124: Nxsha frame inset (14px top/bottom) + landscape fallback (.lane-fs) for vidrift/rift/vidly + Nxsha landscape bottom-tap fix, TEST only; v6.125: Nxsha inset 14->28px + scale capped at 1.0 (layout width max(700, containerWidth)) + .lane-fs #botblock lifted 64px in landscape so Nova #btnFs no longer covers the embed's own fullscreen button, TEST only; v6.126: per-lane #btnFs placement — Nxsha same-row adjacent to its own button, Vidrift/Rift lifted above the bar, Vidly lift preserved, TEST only; v6.127: Nxsha same-row ABANDONED — Nxsha joins the Vidrift/Rift lift (96px in short landscape, 64px portrait) + landscape-only box extension (top -18px, height ch+54) so the header/bottom sit flush with the screen edges, TEST only; v6.128: Rift and Vidly lanes REMOVED entirely (his order 14:20 PKT — menu entries, embed-URL branches, sandbox/fallback entries, Vidly-only :not() lift rule); Vidrift stays, sandbox + lift + playback untouched, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -1524,8 +1531,6 @@ var SERVERS = [
   { id: "cinesrc",  name: "Apex", lane: "embed", ds: "Alternative" },
   { id: "vidcore",  name: "Onyx", lane: "embed", ds: "Alternative" },
   { id: "vidrift",  name: "Vidrift", lane: "embed", ds: "Alternative" },
-  { id: "rift",     name: "Rift",    lane: "embed", ds: "Alternative" },
-  { id: "vidly",    name: "Vidly",   lane: "embed", ds: "Alternative" },
   { id: "nxsha",    name: "Nxsha",   lane: "embed", ds: "Alternative" }
 ];
 var CASTLE_API = "https://castle-api.mrbetadecodes.workers.dev";
@@ -1552,14 +1557,6 @@ function embedUrl(srv){
   if (srv === "vidrift") {
     if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?exit=1";
     return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?exit=1";
-  }
-  if (srv === "rift") {
-    if (MEDIA_TYPE === "tv") return "https://embed.vidrift.net/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?brand=FlixHUB&download=1";
-    return "https://embed.vidrift.net/embed/movie/" + MEDIA_TMDB + "?brand=FlixHUB&download=1";
-  }
-  if (srv === "vidly") {
-    if (MEDIA_TYPE === "tv") return "https://vidly.pro/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?autoplay=1&theme=aurora&nextEpisode=1";
-    return "https://vidly.pro/movie/" + MEDIA_TMDB + "?autoplay=1&theme=aurora";
   }
   if (srv === "nxsha") {
     if (MEDIA_TYPE === "tv") return "https://nxsha.space/embed/tv/" + MEDIA_TMDB + "/" + MEDIA_SEASON + "/" + MEDIA_EPISODE + "?color=netflix&lang=en";
@@ -2845,26 +2842,28 @@ function applyLaneChrome(){
      existing #btnFs as the sole visible botblock control (see the
      CSS note above #frm.nxsha-scale). v6.124: extended to vidrift,
      rift and vidly (his order — Vidrift "does not shift to
-     landscape"; Vidly gets ONLY this, no inset/geometry change, and
-     stays unsandboxed). Frame attributes already carry
+     landscape"; Vidly got ONLY this, no inset/geometry change, and
+     stayed unsandboxed). v6.128: Rift and Vidly lanes removed
+     entirely — fallback is nxsha + vidrift only. Frame attributes already carry
      allowfullscreen + allow="...fullscreen..." (line 927) for all
      lanes, so no attribute change was needed — the fallback is the
      fix. #botblock is tap-transparent on fallback lanes (see
      .lane-fs CSS), which also fixes Nxsha's dead bottom buttons in
      landscape: #botblock's bottom strip used to eat those taps. */
-  var FS_FALLBACK_LANES = ["nxsha", "vidrift", "rift", "vidly"];
+  var FS_FALLBACK_LANES = ["nxsha", "vidrift"];
   var fsFallback = emb && FS_FALLBACK_LANES.indexOf(curServer) !== -1;
   $("vw").classList.toggle("lane-fs", fsFallback);
   /* v6.126: per-lane #btnFs placement classes — Nxsha gets the
-     same-row adjacent rule, Vidrift/Rift the above-the-bar lift,
-     Vidly neither (keeps the v6.125 lift via :not()). Toggled
+     same-row adjacent rule, Vidrift the above-the-bar lift.
+     Toggled
      here so they clear on every lane change incl. native lanes.
      v6.127: same-row rule ABANDONED (his order) — Nxsha joins
-     .lane-lifted (same lifted spot as Vidrift/Rift); .lane-nxsha
+     .lane-lifted (same lifted spot as Vidrift); .lane-nxsha
      stays only as the marker for the extra 20px landscape lift
-     (see the CSS note above #frm.nxsha-scale). */
+     (see the CSS note above #frm.nxsha-scale). v6.128: Rift and
+     Vidly lanes removed — no other lane's classes change. */
   $("vw").classList.toggle("lane-nxsha", emb && curServer === "nxsha");
-  $("vw").classList.toggle("lane-lifted", emb && (curServer === "nxsha" || curServer === "vidrift" || curServer === "rift"));
+  $("vw").classList.toggle("lane-lifted", emb && (curServer === "nxsha" || curServer === "vidrift"));
   if (emb) {
     $("botblock").classList.toggle("hidden", !fsFallback);
     $("centerCtl").classList.add("hidden");
@@ -3945,12 +3944,12 @@ function playEmbed(srv){
   cancelWatchdog();
   video.classList.add("hidden"); frame.classList.remove("hidden");
   /* sandbox rule: sandbox on hindi/Vega (its own value) and
-     on nxsha + vidrift + rift (MWSGuy value, NO allow-modals —
-     blocks ads; spike-proven to play on Vidrift/Rift, and to BLOCK
-     Vidly playback, so Vidly stays unsandboxed exactly as before);
+     on nxsha + vidrift (MWSGuy value, NO allow-modals —
+     blocks ads; spike-proven to play on Vidrift. Rift/Vidly
+     lanes removed v6.128);
      no sandbox on any other embed, unchanged. */
   if (srv === "hindi") frame.setAttribute("sandbox", "allow-same-origin allow-scripts allow-presentation allow-forms");
-  else if (srv === "nxsha" || srv === "vidrift" || srv === "rift") frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
+  else if (srv === "nxsha" || srv === "vidrift") frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
   else frame.removeAttribute("sandbox");
   /* v6.123: scale geometry on the Nxsha lane only (replaces the
      v6.120 centered box and the v6.121 top-aligned box — both
