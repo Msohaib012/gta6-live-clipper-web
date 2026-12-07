@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.119</title>
+<title>Nova Player — v6.120</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -39,6 +39,10 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
 #vw:fullscreen{background:#000}
 #vw:fullscreen video{width:100%;height:100%}
 #vid,#frm{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+/* v6.120: Nxsha-only landscape box — see the v6.120 comment block.
+   Specificity (1,1,0) beats #frm (1,0,0); every inset side is set
+   explicitly so inset:0 above cannot leak through. */
+#frm.nxsha-box{top:50%;left:50%;right:auto;bottom:auto;width:min(100%,calc(100dvh * 16 / 9));height:auto;aspect-ratio:16/9;transform:translate(-50%,-50%)}
 #vid{object-fit:contain}
 /* v6.78: tap shield — a transparent layer over the video surface (DOM
    order: above the video, below the embed frame, below every bar/overlay).
@@ -158,6 +162,28 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
   #cueWrap.bars{transform:translateY(-140px)}
 }
 #vw.embed #cueWrap{display:none}
+/* v6.120 (TEST player only): Nxsha bottom control bar — GEOMETRY ONLY
+   fix, Nxsha-only. Proven cause (Dec 6, from Nxsha's shipped CSS): the
+   bar hides under @media (orientation:portrait) and (max-width:639px).
+   Nova's iframe filled the whole portrait phone viewport, so the rule
+   fired and the bar never showed — his report 2026-12-07 confirms it
+   in the test player. Fix: on the Nxsha lane only, the iframe becomes
+   a centered 16/9 box (width min(100%, 100dvh*16/9), aspect-ratio
+   16/9, translate(-50%,-50%)) via the .nxsha-box class toggled in
+   playEmbed. The iframe viewport is then landscape (width > height),
+   so the hiding rule does not fire. This is the Dec 6 landscape-box
+   shape that showed the bar on his phone ("Ok working"); no CSS
+   override inside the cross-origin iframe, no rotation, phone stays
+   portrait (the rotation fixed.html approach is DEAD and was not
+   reused). Geometry B (1280x720 iframe + CSS scale, in the spike
+   test/nxsha-bar-spike-20261207/) is A/B only and was NOT applied:
+   unproven, controls render tiny at phone width, fullscreen behaviour
+   uncertain. Sandbox, lang=en, and server order untouched. Caveat:
+   the cloud browser has no mobile emulation, so narrow-window checks
+   are only a proxy — bar visibility on a portrait phone is his phone
+   verdict. Bar check must be AFTER the manual play tap (Dec 7 cloud
+   check: Nxsha shows "Unable to play media" at 00:00 until that tap).
+   v6.119 comment below is history. */
 /* v6.119 (TEST player only): Nxsha embed lane added LAST (after
    Vidly). Movie pattern proven verbatim from the Dec 6 landscape-box
    spike source (raw.githubusercontent.com, fetched 2026-12-07):
@@ -1111,7 +1137,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.119"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.120"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -3266,6 +3292,11 @@ function playEmbed(srv){
   if (srv === "hindi") frame.setAttribute("sandbox", "allow-same-origin allow-scripts allow-presentation allow-forms");
   else if (srv === "nxsha") frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-presentation");
   else frame.removeAttribute("sandbox");
+  /* v6.120: landscape-box geometry on the Nxsha lane only; every other
+     embed keeps full-bleed. Toggling here is enough — every embed entry
+     passes through playEmbed, and the class is invisible while the
+     frame is hidden on native lanes. */
+  frame.classList.toggle("nxsha-box", srv === "nxsha");
   /* v6.5 (Item 6): never show our spinner over an embed — a spinner left
      visible by a previous native lane would spin forever above the
      embed's own player. */
