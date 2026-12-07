@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vidly sandbox variant D spike — ads vs playback (NOT live)</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:16px}select,button{margin:4px;padding:8px 10px}iframe{width:960px;height:540px;max-width:100%;background:#000;border:1px solid #555}pre{background:#222;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.box{border:1px solid #444;padding:10px;margin-top:10px}</style></head>
+<body>
+<h1>Vidly sandbox variant D spike (NOT live)</h1>
+<p><b>Question:</b> does adding ONLY <code>allow-storage-access-by-user-activation</code> to the MWSGuy sandbox value unblock Vidly playback while popups stay blocked (no <code>allow-popups</code> / <code>allow-popups-to-escape-sandbox</code>)? Vidly's own blocked message named three additions; this tests storage-access alone.</p>
+<p><b>Titles:</b> 1726 Iron Man · 1007757 Swapped · 550 Fight Club (movies). One frame at a time. Tap Play inside the frame. Count any NEW TABS/popups the browser opens — this page cannot see cross-origin popups itself.</p>
+<label>Title
+<select id="title">
+<option value="movie|1726">1726 Iron Man (movie)</option>
+<option value="movie|1007757">1007757 Swapped (movie)</option>
+<option value="movie|550">550 Fight Club (movie)</option>
+</select></label>
+<label>Frame variant
+<select id="variant">
+<option value="d">D — SANDBOX MWSGuy + storage-access (allow-scripts allow-same-origin allow-forms allow-presentation allow-storage-access-by-user-activation)</option>
+<option value="plain">A — PLAIN (no sandbox, control)</option>
+</select></label>
+<button onclick="loadFrame()">Load frame</button>
+<button onclick="clearLog()">Clear log</button>
+<div id="meta" class="box">No frame loaded yet.</div>
+<iframe id="fr" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+<div class="box"><h2>Message log</h2><pre id="log">waiting…</pre></div>
+<div class="box"><h2>Browser-task checklist (real clicks only, every combination)</h2>
+<ol>
+<li>Load, tap Play inside the frame. Picture? Time progresses (two samples)? Any new tab/popup (count)? Any block/error text inside the frame — quote the overlay text EXACTLY if the "Playback blocked" message appears.</li>
+<li>Open the frame's Audio &amp; Subtitles menu. List EVERY audio label shown.</li>
+<li>Switch audio where the UI allows (real click). Record: current audio before/after, time before/after (must not restart to 0), picture continuity.</li>
+<li>Fullscreen button: does it expand? Close/exit: does it return?</li>
+<li>Repeat for 1726 + 1007757 + 550 × variants D and A (6 loads). D is a PASS only if it plays with picture + progressing time AND 0 popups. If D shows the blocked overlay, report it dead with the exact overlay text.</li>
+</ol></div>
+<script>
+const URLS={
+ vidly:(t)=>`https://vidly.pro/movie/${t[1]}?autoplay=1&theme=aurora`
+};
+function logLine(s){const el=document.getElementById('log');el.textContent=(el.textContent==='waiting…'?'':el.textContent+'\n')+s;}
+function loadFrame(){
+  const t=document.getElementById('title').value.split('|');
+  const variant=document.getElementById('variant').value;
+  const url=URLS.vidly(t);
+  const fr=document.getElementById('fr');
+  fr.removeAttribute('sandbox');
+  if(variant==='d')fr.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-presentation allow-storage-access-by-user-activation');
+  document.getElementById('meta').textContent=`Loaded: vidly / ${t.join('/')} / ${variant} — ${url}`;
+  logLine(`[${new Date().toLocaleTimeString()}] LOAD lane=vidly title=${t.join('/')} variant=${variant}`);
+  fr.src=url;
+}
+function clearLog(){document.getElementById('log').textContent='';}
+window.addEventListener('message',e=>{
+  const d=e.data;if(!d||typeof d!=='object')return;
+  const fr=document.getElementById('fr');if(e.source!==fr.contentWindow)return;
+  logLine(`[${new Date().toLocaleTimeString()}] ${e.origin} ${d.type||'(no type)'} keys=${Object.keys(d).join(',')}`);
+});
+</script>
+</body></html>

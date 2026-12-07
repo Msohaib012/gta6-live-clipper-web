@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vidly native-lane spike — resolve master in-browser, hls.js (NOT live)</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:16px}select,button{margin:4px;padding:8px 10px}video{width:960px;max-width:100%;background:#000;border:1px solid #555}pre{background:#222;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.box{border:1px solid #444;padding:10px;margin-top:10px}.abtn{border:1px solid #888;background:#222;color:#eee}.abtn.cur{border-color:#f55;color:#fff}</style></head>
+<body>
+<h1>Vidly native-lane spike (NOT live)</h1>
+<p><b>Question:</b> can the visitor's browser resolve a Vidly title to its direct HLS master WITHOUT the ad-carrying embed player, and play it natively with hls.js? Step 1 fetches the Vidly shell page and parses it for playlist URLs / script sources (all logged URLs are sanitized: hostname + redacted path only, queries and token-like segments stripped, full URLs never printed). Step 2 loads a discovered master with pinned hls.js 1.5.13 and lists its audio renditions.</p>
+<p><b>Privacy rule of this page:</b> full stream URLs are kept in memory only and are never written to the log or the DOM.</p>
+<label>Title
+<select id="title">
+<option value="movie|1726">1726 Iron Man (movie)</option>
+<option value="movie|1007757">1007757 Swapped (movie)</option>
+<option value="movie|550">550 Fight Club (movie)</option>
+<option value="tv|1396|1|1">1396 Breaking Bad S1E1 (TV)</option>
+<option value="movie|269149">269149 Zootopia (movie)</option>
+<option value="tv|277222|1|1">277222 Catch Me at the Ballpark S1E1 (TV — hard case: no ACAO + HEVC expected)</option>
+</select></label>
+<button onclick="resolveShell()">1. Resolve (fetch shell)</button>
+<button onclick="reachability()">Reachability (no-cors)</button>
+<button onclick="clearLog()">Clear log</button>
+<div id="meta" class="box">No title resolved yet.</div>
+<div class="box"><h2>Discovered master candidates (sanitized)</h2><div id="cands">—</div></div>
+<div class="box"><h2>Master playlist, parsed (no URLs)</h2><pre id="parsed">—</pre></div>
+<video id="v" controls playsinline></video>
+<div class="box"><h2>Audio renditions (from hls.js)</h2><div id="audios">—</div>
+<h2>Levels</h2><div id="levels">—</div>
+<h2>Status</h2><div id="status">—</div></div>
+<div class="box"><h2>Log (sanitized — hostnames and patterns only)</h2><pre id="log">waiting…</pre></div>
+<div class="box"><h2>Browser-task checklist (real clicks only)</h2>
+<ol>
+<li>Pick a title, press "1. Resolve". Record: fetch status (or the exact CORS/network failure), whether playlist URLs were found in the shell HTML, whether script sources were found and fetched, and every sanitized candidate shown. If the fetch fails with a CORS error, press "Reachability (no-cors)" and record opaque vs failed.</li>
+<li>Press a "Load" button on a candidate. Record: hls.js MANIFEST_PARSED yes/no, audio rendition list (names/languages), levels, first picture + two time samples, segment hostnames logged, any ad-pattern flags (discontinuities / unexpected segment hosts).</li>
+<li>Switch audio via the rendition buttons. Record: audio before/after, time before/after (must not restart to 0), picture continuity. Switching is the point: do at least one switch per title where 2+ renditions exist.</li>
+<li>For 277222 record the failure separately (CORS? HEVC black picture with audio? hls.js error details?). Do not let it sink the other titles: test every title.</li>
+<li>Repeat for all 6 titles. A candidate that 404s/403s is a failed candidate — record its sanitized label and move to the next candidate.</li>
+</ol></div>
+<script>
+const SHELL=(t)=>t[0]==='movie'?`https://vidly.pro/movie/${t[1]}?autoplay=1&theme=aurora`:`https://vidly.pro/tv/${t[1]}/${t[2]}/${t[3]}?autoplay=1&theme=aurora&nextEpisode=1`;
+let candidates=[]; let hls=null; let segHosts=new Set(); let switchFrom=null;
+const $=id=>document.getElementById(id);
+function logLine(s){const el=$('log');el.textContent=(el.textContent==='waiting…'?'':el.textContent+'\n')+s;}
+function safe(u){try{const x=new URL(u,location.href);let p=x.pathname.replace(/[A-Za-z0-9_\-]{24,}/g,'[tok]');return x.hostname+p;}catch(e){return '[unparseable]';}}
+function redact(s){return String(s).replace(/([?&][^&\s=]+)=[^&\s]*/g,'$1=[q]').replace(/[A-Za-z0-9_\-]{32,}/g,'[tok]').slice(0,160);}
+function titleParts(){return $('title').value.split('|');}
+function clearLog(){$('log').textContent='';}
+async function fetchText(url,label){
+  const r=await fetch(url,{credentials:'omit'});
+  const ct=r.headers.get('content-type')||'(none)';
+  const acao=r.headers.get('access-control-allow-origin')||'(not visible)';
+  const txt=await r.text();
+  logLine(`[${label}] status=${r.status} content-type=${ct} ACAO=${acao} bytes=${txt.length}`);
+  return txt;
+}
+function findPlaylists(text,base,label){
+  const re=/((https?:)?\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*)|([^\s"'<>]*\.m3u8(\?[^\s"'<>]*)?)/g;
+  const out=[];let m;
+  while((m=re.exec(text))!==null){
+    const raw=m[0].replace(/\\u002F/g,'/').replace(/\\"/g,'"');
+    try{const abs=new URL(raw,base).href;const s=safe(abs);if(!out.some(o=>o.safe===s))out.push({url:abs,safe:s});}catch(e){}
+    if(out.length>=20)break;
+  }
+  logLine(`[${label}] playlist-like matches: ${out.length}`+ (out.length?(' → '+out.map(o=>o.safe).join(' | ')):''));
+  return out;
+}
+async function resolveShell(){
+  candidates=[];$('cands').textContent='—';$('parsed').textContent='—';
+  const t=titleParts();const shell=SHELL(t);
+  $('meta').textContent=`Resolving ${t.join('/')} — shell: ${new URL(shell).hostname}${new URL(shell).pathname}`;
+  logLine(`[${new Date().toLocaleTimeString()}] RESOLVE title=${t.join('/')} shell-host=${new URL(shell).hostname}`);
+  let html;
+  try{html=await fetchText(shell,'shell');}
+  catch(e){logLine(`[shell] FETCH FAILED: ${e.name}: ${e.message} (CORS-blocked or network — use Reachability button to distinguish)`);return;}
+  const fromHtml=findPlaylists(html,shell,'shell-html');
+  candidates=candidates.concat(fromHtml);
+  // Script sources named in the shell HTML (framework chunks): fetch + grep, bounded.
+  const srcRe=/<script[^>]+src=["']([^"']+)["']/gi;const srcs=[];let sm;
+  while((sm=srcRe.exec(html))!==null&&srcs.length<8){try{srcs.push(new URL(sm[1],shell).href);}catch(e){}}
+  logLine(`[shell] script srcs found: ${srcs.length}`+ (srcs.length?(' → '+srcs.map(safe).join(' | ')):''));
+  for(let i=0;i<srcs.length;i++){
+    try{
+      const js=await fetchText(srcs[i],'script-'+(i+1));
+      const pl=findPlaylists(js,srcs[i],'script-'+(i+1));
+      candidates=candidates.concat(pl.filter(c=>!candidates.some(o=>o.safe===c.safe)));
+      const apiHits=[...new Set([...js.matchAll(/["'`](\/api\/[A-Za-z0-9_\-\/]{1,60})["'`]/g)].map(m=>redact(m[1])))].slice(0,10);
+      if(apiHits.length)logLine(`[script-${i+1}] /api/ string hits: ${apiHits.join(' | ')}`);
+      const m3u8Mentions=(js.match(/\.m3u8/g)||[]).length;
+      logLine(`[script-${i+1}] ".m3u8" mentions: ${m3u8Mentions}`);
+    }catch(e){logLine(`[script-${i+1}] FETCH FAILED: ${e.name}: ${e.message}`);}
+  }
+  renderCandidates();
+  logLine(`[resolve] total distinct candidates: ${candidates.length}`);
+}
+function renderCandidates(){
+  const box=$('cands');
+  if(!candidates.length){box.textContent='None found — native load is not possible from this shell text.';return;}
+  box.innerHTML='';
+  candidates.forEach((c,i)=>{
+    const b=document.createElement('button');b.textContent=`Load candidate ${i+1}: ${c.safe}`;
+    b.onclick=()=>loadMaster(c,i);box.appendChild(b);box.appendChild(document.createElement('br'));
+  });
+}
+async function reachability(){
+  const t=titleParts();const shell=SHELL(t);
+  try{const r=await fetch(shell,{mode:'no-cors',credentials:'omit'});logLine(`[reachability] type=${r.type} status=${r.status} (opaque = reachable but unreadable cross-origin)`);}
+  catch(e){logLine(`[reachability] FAILED: ${e.name}: ${e.message}`);}
+}
+function stopHls(){if(hls){try{hls.destroy();}catch(e){}hls=null;}const v=$('v');v.removeAttribute('src');v.load();}
+async function loadMaster(c,idx){
+  stopHls();segHosts=new Set();$('audios').textContent='—';$('levels').textContent='—';$('parsed').textContent='—';
+  logLine(`[load] candidate ${idx+1}: ${c.safe} (full URL held in memory only)`);
+  // Parse the master playlist text first (renditions + discontinuity count, no URLs shown).
+  try{
+    const r=await fetch(c.url,{credentials:'omit'});
+    logLine(`[master-fetch] status=${r.status} ACAO=${r.headers.get('access-control-allow-origin')||'(not visible)'}`);
+    if(!r.ok){logLine(`[master-fetch] HTTP ${r.status} — candidate dead, try the next one.`);return;}
+    const txt=await r.text();
+    const media=[...txt.matchAll(/#EXT-X-MEDIA:[^\n]*/g)].map(m=>m[0].replace(/URI="[^"]*"/g,'URI="[hidden]"').slice(0,180));
+    const streams=[...txt.matchAll(/#EXT-X-STREAM-INF:[^\n]*/g)].map(m=>m[0].slice(0,180));
+    const discs=(txt.match(/#EXT-X-DISCONTINUITY/g)||[]).length;
+    const enc=(txt.match(/#EXT-X-KEY/g)||[]).length;
+    $('parsed').textContent=`lines=${txt.split('\n').length} discontinuities=${discs} key-tags=${enc}\nMEDIA:\n${media.join('\n')||'(none)'}\nSTREAM-INF:\n${streams.join('\n')||'(none)'}`;
+    logLine(`[master-parse] media=${media.length} stream-inf=${streams.length} discontinuities=${discs} key-tags=${enc}`);
+  }catch(e){logLine(`[master-fetch] FAILED: ${e.name}: ${e.message} — hls.js load will be attempted anyway (it may use different request settings).`);}
+  const v=$('v');
+  if(!window.Hls){logLine('[hls] hls.js failed to load from CDN — cannot play natively.');return;}
+  if(Hls.isSupported()){
+    hls=new Hls({});
+    hls.on(Hls.Events.MANIFEST_PARSED,(e,d)=>{
+      logLine(`[hls] MANIFEST_PARSED levels=${d.levels.length} audioTracks=${hls.audioTracks.length} firstLevel=${d.firstLevel}`);
+      $('levels').textContent=d.levels.map((l,i)=>`${i}: ${l.width}x${l.height} @${Math.round(l.bitrate/1000)}kbps`).join(' | ')||'(none)';
+      renderAudios();
+    });
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED,()=>{logLine(`[hls] AUDIO_TRACKS_UPDATED: ${hls.audioTracks.map(a=>a.name+'/'+a.lang).join(', ')}`);renderAudios();});
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED,()=>{const a=hls.audioTracks[hls.audioTrack];logLine(`[hls] AUDIO_TRACK_SWITCHED → ${a?a.name+'/'+a.lang:'?'} at t=${v.currentTime.toFixed(1)} (switch-from t=${switchFrom})`);renderAudios();});
+    hls.on(Hls.Events.FRAG_LOADED,(e,d)=>{try{const h=new URL(d.frag.url).hostname;if(!segHosts.has(h)){segHosts.add(h);logLine(`[segments] new segment host: ${h} (frag type=${d.frag.type})`);}}catch(err){}});
+    hls.on(Hls.Events.LEVEL_SWITCHED,(e,d)=>{logLine(`[hls] LEVEL_SWITCHED → ${d.level}`);});
+    hls.on(Hls.Events.ERROR,(e,d)=>{logLine(`[hls] ERROR type=${d.type} details=${d.details} fatal=${d.fatal} response=${d.response?d.response.code:'?'}`);});
+    hls.loadSource(c.url);hls.attachMedia(v);
+    v.play().catch(err=>logLine(`[video] play() rejected: ${err.name} (tap Play in the video controls)`));
+  }else if(v.canPlayType('application/vnd.apple.mpegurl')){
+    logLine('[hls] native HLS (Safari-style) — audio renditions come from the OS, not from hls.js.');
+    v.src=c.url;v.play().catch(err=>logLine(`[video] play() rejected: ${err.name}`));
+  }else{logLine('[hls] HLS not supported in this browser.');}
+}
+function renderAudios(){
+  const box=$('audios');
+  if(!hls||!hls.audioTracks.length){box.textContent='(no audio renditions reported by hls.js)';return;}
+  box.innerHTML='';
+  hls.audioTracks.forEach((a,i)=>{
+    const b=document.createElement('button');b.className='abtn'+(i===hls.audioTrack?' cur':'');
+    b.textContent=`${i}: ${a.name} (${a.lang})${a.default?' [default]':''}`;
+    b.onclick=()=>{const v=$('v');switchFrom=v.currentTime.toFixed(1);logLine(`[switch] ${hls.audioTracks[hls.audioTrack].name} → ${a.name} at t=${switchFrom}`);hls.audioTrack=i;};
+    box.appendChild(b);
+  });
+}
+setInterval(()=>{const v=$('v');if(v&&!v.paused&&v.currentTime>0)$('status').textContent=`t=${v.currentTime.toFixed(1)} / ${isFinite(v.duration)?v.duration.toFixed(1):'?'} paused=${v.paused} video=${v.videoWidth}x${v.videoHeight} segHosts=[${[...segHosts].join(', ')}]`;},2000);
+</script>
+</body></html>
