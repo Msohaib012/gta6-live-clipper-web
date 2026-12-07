@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.129</title>
+<title>Nova Player — v6.130</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -145,7 +145,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    Test New UI section (Rivestream listed again there, still in Our
    servers too); panel re-anchored bottom-right above the control bar;
    Apex-style panel recipe + caption flags + subtitle search; ?server=
-   test override for the initial lane. Animation rules untouched. */
+   test override for the initial lane. Animation rules untouched.
+   v6.130 (his verdict 18:14 PKT): ATTACHED panels — flush bottom sheets on
+   narrow/coarse screens, solid fill, no shadow/blur/scale on the five
+   panels; popover motion translateY-only. Headings, flags, search,
+   ?server= override and all lane logic untouched. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -738,9 +742,9 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 .popBk{position:absolute;inset:0;z-index:60;background:rgba(10,10,10,.5);opacity:0;transition:opacity .22s ease}
 .popBk.open{opacity:1}
 .popover{position:absolute;z-index:60;display:flex;flex-direction:column;gap:10px;border-radius:6.4px;
-  background:rgba(10,10,10,.8);backdrop-filter:blur(40px);-webkit-backdrop-filter:blur(40px);
-  padding:4px;font-size:14px;line-height:20px;box-shadow:0 25px 50px rgba(0,0,0,.5);overflow:hidden;
-  opacity:0;transform:translateY(8px) scale(.98);transition:opacity .22s ease,transform .22s ease}
+  background:rgba(10,10,10,.97);
+  padding:4px;font-size:14px;line-height:20px;box-shadow:none;overflow:hidden;
+  opacity:0;transform:translateY(24px);transition:opacity .22s ease,transform .22s ease}
 .popover.open{opacity:1;transform:none}
 #srvPanel{width:288px;right:12px;top:auto;bottom:150px;max-height:calc(100dvh - 230px)}
 @media (min-width:768px){#srvPanel{width:356px;right:24px;top:auto;bottom:210px}}
@@ -822,7 +826,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
   border-radius:6.4px 6.4px 0 0;max-height:90dvh;font-size:14px;line-height:20px;
   translate:0 26px;opacity:0;transition:translate .3s cubic-bezier(.22,1,.36,1),opacity .3s ease,transform 450ms cubic-bezier(.22,1,.36,1);will-change:transform;overflow:hidden}
 .drawer.open{translate:0 0;opacity:1}
-#settings{max-width:576px;background:rgba(10,10,10,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1)}
+#settings{max-width:576px;background:rgba(10,10,10,.62);border:1px solid rgba(255,255,255,.1)}
 #epDrawer{max-width:1024px;max-height:90vh}
 /* v6.3: settings is a CENTERED sheet on phones (Vidstuck's form), not a
    bottom sheet. Episodes stay a bottom sheet. Drag-close is episodes-only
@@ -1024,7 +1028,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 .tgl.on{background:#e5e5e5}
 .tgl.on i{left:22px;background:#0a0a0a}
 /* servers sheet: Vidstuck w-72 size, slight blur, bolder headings */
-#srvPanel{background:rgba(10,10,10,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1)}
+#srvPanel{background:rgba(10,10,10,.62);border:1px solid rgba(255,255,255,.1)}
 #srvPanel .popHead{font-weight:600}
 #srvPanel .popHead svg{width:20px;height:20px}
 .srvsec{font-weight:700}
@@ -1036,8 +1040,8 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
    border, near-black 92% fill, 24px blur, deep soft shadow. NO animation
    rule is touched anywhere — Nova's own .22s popover / .3s drawer motion
    stays exactly as it was. */
-#srvPanel,#setPop,#audioSheet,#subsSheet{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 24px 80px rgba(0,0,0,.62)}
-#settings{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 24px 80px rgba(0,0,0,.62)}
+#srvPanel,#setPop,#audioSheet,#subsSheet{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.97);box-shadow:none}
+#settings{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.97);box-shadow:none}
 @media (orientation:portrait){#settings{border-radius:16px 16px 0 0}}
 /* Section headings: plain small-caps text + one subtle divider, no box. */
 #srvPanel .popHead,#audioSheet .popHead,#subsSheet .popHead,#setPop .popHead{border-bottom:1px solid rgba(255,255,255,.10)}
@@ -1054,6 +1058,26 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 @media (max-width:640px){
   #srvPanel{padding-top:14px}
   #srvPanel::before{content:"";position:absolute;top:6px;left:50%;transform:translateX(-50%);width:2.25rem;height:.2rem;border-radius:999px;background:rgba(255,255,255,.2);pointer-events:none}
+}
+/* ===== v6.130: ATTACHED, not floating (his verdict 18:14 PKT) =====
+   v6.129 floated 150px above the bar with blur + deep shadow; sohaib:
+   Apex's boxes feel ATTACHED (chipke hue), like proper HTML. On narrow
+   screens / coarse pointers the five panels become flush bottom sheets:
+   full width, zero gap to the bottom edge, solid fill, no shadow, no
+   blur. Desktop keeps its anchors but loses the float too (recipe
+   above). Motion stays Nova's own durations; shape is translateY-only. */
+#settings .drHead{background:#0a0a0a}
+@media (max-width:640px),(max-height:560px) and (pointer:coarse){
+  #srvPanel,#setPop,#audioSheet,#subsSheet{left:0;right:0;bottom:0;top:auto;width:100%;max-width:none;margin:0;
+    border-radius:16px 16px 0 0;border:1px solid rgba(255,255,255,.10);border-bottom:none;
+    background:#0a0a0a;box-shadow:none;
+    padding-bottom:max(8px,env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 8px)}
+  #settings{left:0;right:0;bottom:0;top:auto;width:100%;max-width:none;margin:0;
+    border-radius:16px 16px 0 0;border:1px solid rgba(255,255,255,.10);border-bottom:none;
+    background:#0a0a0a;box-shadow:none;
+    padding-bottom:max(8px,env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 8px)}
+  #settings .handle{display:block}
+  #srvPanel .popScroll,#setPop .popScroll,#audioSheet .popScroll,#subsSheet .popScroll{max-height:calc(100dvh - 140px)}
 }
 /* Caption flags (Apex-style 24x16) + subtitle search. */
 .subflag{flex:none;width:24px;height:16px;border-radius:3px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}
@@ -1322,7 +1346,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.129"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.130"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
