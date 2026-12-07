@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vidly native-method spike — pasted-master playback proof (NOT live)</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:16px}input,button,select{margin:4px;padding:8px 10px}input{width:640px;max-width:90%}video{width:960px;max-width:100%;background:#000;border:1px solid #555}pre{background:#222;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.box{border:1px solid #444;padding:10px;margin-top:10px}.abtn{border:1px solid #888;background:#222;color:#eee}.abtn.cur{border-color:#f55;color:#fff}</style></head>
+<body>
+<h1>Vidly native-method spike (NOT live)</h1>
+<p><b>Question:</b> can Vidly's direct HLS master play natively in our own player (hls.js 1.5.13) with working audio-track switching — the way Prime/Rivestream/ThugTV were wired? <b>Master URLs are NEVER committed or printed:</b> paste one into the box (or pass <code>?m=&lt;url&gt;</code>), or press "Resolve via Worker" to see the live resolve gate. Full URLs are held in memory only; the log shows hostnames/patterns only.</p>
+<p><b>Known mechanism (VM-proven 2026-12-07):</b> Vidly server-renders the default stream URL into the SSR shell HTML (Next.js flight payload). Movies: <code>img.rousav.tech/media/&lt;hash&gt;/index.m3u8</code>; TV: <code>gzip.rousav.tech/tvshows/&lt;hash&gt;/index.m3u8</code>; one title uses a tokenised <code>mb.streamrip.fun/m/&lt;token&gt;</code> URL (Referer-gated). The master is stable across re-fetches. Masters echo <code>Access-Control-Allow-Origin</code>. The resolve step is the gate: browser fetch of the shell is CORS-blocked (no ACAO), and Cloudflare-Workers egress gets a 403 challenge page from vidly.pro even with full browser headers (proven twice).</p>
+<label>Master URL (paste, never logged in full) <input id="m" type="text" placeholder="https://.../index.m3u8"></label>
+<button onclick="loadPasted()">Load pasted master</button>
+<button onclick="resolveViaWorker()">Resolve via Worker (shows the gate)</button>
+<button onclick="clearLog()">Clear log</button>
+<label>Title (for the Worker resolve test)
+<select id="title">
+<option value="movie|1726">1726 Iron Man (movie)</option>
+<option value="movie|550">550 Fight Club (movie)</option>
+<option value="movie|1007757">1007757 Swapped (movie)</option>
+<option value="tv|1396|1|1">1396 Breaking Bad S1E1 (TV)</option>
+<option value="movie|269149">269149 Zootopia (movie)</option>
+<option value="tv|277222|1|1">277222 Ballpark S1E1 (TV, token URL)</option>
+</select></label>
+<div id="meta" class="box">No master loaded yet.</div>
+<video id="v" controls playsinline></video>
+<div class="box"><h2>Audio renditions (from hls.js — switching is the point)</h2><div id="audios">—</div>
+<h2>Levels</h2><div id="levels">—</div>
+<h2>Status</h2><div id="status">—</div></div>
+<div class="box"><h2>Log (sanitized — hostnames and patterns only)</h2><pre id="log">waiting…</pre></div>
+<div class="box"><h2>Browser-task checklist (real clicks only; SPACE requests out — rousav 403s flakily under bursts)</h2>
+<ol>
+<li>Paste a master URL (supplied separately, never in this page), press Load. Record: MANIFEST_PARSED yes/no, audio rendition list, levels, first picture + two time samples, segment hostnames, any hls.js ERROR lines.</li>
+<li>Switch audio via the rendition buttons (e.g. English → Hindi on 1726/1007757). Record: audio before/after, time before/after (must not restart to 0), picture continuity. Do at least one switch per title.</li>
+<li>Press "Resolve via Worker" for the same title. Record: shellStatus (expected 403), candidates count (expected 0). This is the gate — it must be reported, not worked around.</li>
+<li>Repeat for each supplied master, one title at a time. A 403 on a master fetch is a data point — retry ONCE after 30s, then record it; do not hammer.</li>
+</ol></div>
+<script>
+const WORKER='https://vidly-resolve-spike.siprasohaib10.workers.dev';
+let hls=null, segHosts=new Set(), switchFrom=null;
+const $=id=>document.getElementById(id);
+function logLine(s){const el=$('log');el.textContent=(el.textContent==='waiting…'?'':el.textContent+'\n')+s;}
+function safe(u){try{const x=new URL(u);return x.hostname+x.pathname.replace(/[A-Za-z0-9_\-]{24,}/g,'[tok]');}catch(e){return '[unparseable]';}}
+function clearLog(){$('log').textContent='';}
+function stopHls(){if(hls){try{hls.destroy();}catch(e){}hls=null;}const v=$('v');v.removeAttribute('src');v.load();}
+async function resolveViaWorker(){
+  const t=$('title').value.split('|');
+  const q=t[0]==='movie'?`type=movie&id=${t[1]}`:`type=tv&id=${t[1]}&s=${t[2]}&e=${t[3]}`;
+  logLine(`[${new Date().toLocaleTimeString()}] WORKER RESOLVE title=${t.join('/')} (expect shellStatus 403 — the gate)`);
+  try{
+    const r=await fetch(`${WORKER}/resolve?${q}`);
+    const j=await r.json();
+    logLine(`[worker] HTTP ${r.status} shellStatus=${j.shellStatus} shellBytes=${j.shellBytes} candidates=${(j.candidates||[]).length} errors=${JSON.stringify(j.errors||[]).slice(0,160)}`);
+    (j.candidates||[]).forEach(c=>logLine(`[worker] candidate: ${safe(c.master||c.label||'')}`));
+  }catch(e){logLine(`[worker] FETCH FAILED: ${e.name}: ${e.message}`);}
+}
+async function loadMaster(url){
+  stopHls();segHosts=new Set();$('audios').textContent='—';$('levels').textContent='—';
+  $('meta').textContent=`Loaded master host: ${safe(url)} (full URL in memory only)`;
+  logLine(`[load] master host: ${safe(url)}`);
+  try{
+    const r=await fetch(url,{credentials:'omit'});
+    logLine(`[master-fetch] status=${r.status} ACAO=${r.headers.get('access-control-allow-origin')||'(not visible)'}`);
+    if(r.ok){
+      const txt=await r.text();
+      const media=[...txt.matchAll(/#EXT-X-MEDIA:[^\n]*/g)].map(m=>m[0].replace(/URI="[^"]*"/g,'URI="[hidden]"').slice(0,180));
+      logLine(`[master-parse] media renditions=${media.length}`);
+      media.forEach(m=>logLine('  '+m));
+    } else { logLine(`[master-fetch] HTTP ${r.status} — hls.js load will be attempted anyway.`); }
+  }catch(e){logLine(`[master-fetch] FAILED: ${e.name}: ${e.message} — hls.js load will be attempted anyway.`);}
+  const v=$('v');
+  if(!window.Hls){logLine('[hls] hls.js failed to load from CDN.');return;}
+  if(Hls.isSupported()){
+    hls=new Hls({});
+    hls.on(Hls.Events.MANIFEST_PARSED,(e,d)=>{
+      logLine(`[hls] MANIFEST_PARSED levels=${d.levels.length} audioTracks=${hls.audioTracks.length}`);
+      $('levels').textContent=d.levels.map((l,i)=>`${i}: ${l.width}x${l.height} @${Math.round(l.bitrate/1000)}kbps`).join(' | ')||'(none)';
+      renderAudios();
+    });
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED,()=>{logLine(`[hls] AUDIO_TRACKS_UPDATED: ${hls.audioTracks.map(a=>a.name+'/'+a.lang).join(', ')}`);renderAudios();});
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED,()=>{const a=hls.audioTracks[hls.audioTrack];logLine(`[hls] AUDIO_TRACK_SWITCHED → ${a?a.name+'/'+a.lang:'?'} at t=${v.currentTime.toFixed(1)} (switch-from t=${switchFrom})`);renderAudios();});
+    hls.on(Hls.Events.FRAG_LOADED,(e,d)=>{try{const h=new URL(d.frag.url).hostname;if(!segHosts.has(h)){segHosts.add(h);logLine(`[segments] new segment host: ${h} (frag type=${d.frag.type})`);}}catch(err){}});
+    hls.on(Hls.Events.ERROR,(e,d)=>{logLine(`[hls] ERROR type=${d.type} details=${d.details} fatal=${d.fatal} response=${d.response?d.response.code:'?'}`);});
+    hls.loadSource(url);hls.attachMedia(v);
+    v.play().catch(err=>logLine(`[video] play() rejected: ${err.name} (tap Play in the video controls)`));
+  }else if(v.canPlayType('application/vnd.apple.mpegurl')){
+    logLine('[hls] native HLS (Safari-style).');v.src=url;v.play().catch(err=>logLine(`[video] play() rejected: ${err.name}`));
+  }else{logLine('[hls] HLS not supported in this browser.');}
+}
+function loadPasted(){
+  const u=$('m').value.trim();
+  if(!u){logLine('[load] empty master URL — paste one first.');return;}
+  loadMaster(u);
+}
+function renderAudios(){
+  const box=$('audios');
+  if(!hls||!hls.audioTracks.length){box.textContent='(no audio renditions reported by hls.js)';return;}
+  box.innerHTML='';
+  hls.audioTracks.forEach((a,i)=>{
+    const b=document.createElement('button');b.className='abtn'+(i===hls.audioTrack?' cur':'');
+    b.textContent=`${i}: ${a.name} (${a.lang})${a.default?' [default]':''}`;
+    b.onclick=()=>{const v=$('v');switchFrom=v.currentTime.toFixed(1);logLine(`[switch] ${hls.audioTracks[hls.audioTrack].name} → ${a.name} at t=${switchFrom}`);hls.audioTrack=i;};
+    box.appendChild(b);
+  });
+}
+setInterval(()=>{const v=$('v');if(v&&!v.paused&&v.currentTime>0)$('status').textContent=`t=${v.currentTime.toFixed(1)} / ${isFinite(v.duration)?v.duration.toFixed(1):'?'} paused=${v.paused} video=${v.videoWidth}x${v.videoHeight} segHosts=[${[...segHosts].join(', ')}]`;},2000);
+(function init(){const q=new URLSearchParams(location.search).get('m');if(q){$('m').value=q;logLine('[init] master supplied via ?m= (held in memory only, not logged). Press "Load pasted master".');}})();
+</script>
+</body></html>
