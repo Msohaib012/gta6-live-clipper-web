@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vidly + VidRift sandbox A/B spike — dubbings + popups (NOT live)</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:16px}select,button{margin:4px;padding:8px 10px}iframe{width:960px;height:540px;max-width:100%;background:#000;border:1px solid #555}pre{background:#222;padding:10px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.box{border:1px solid #444;padding:10px;margin-top:10px}</style></head>
+<body>
+<h1>Vidly + VidRift sandbox A/B spike (NOT live)</h1>
+<p><b>Purpose:</b> (1) Do Vidly / VidRift embeds carry real dubbings, and do their Audio menus switch? (2) Does a sandboxed frame still PLAY while blocking popups? Use one combination at a time. Tap Play inside the frame. Count any NEW TABS/popups the browser opens and note them in the report — this page cannot see cross-origin popups itself.</p>
+<p><b>Titles:</b> 550 Fight Club · 1007757 Swapped · 1396 Breaking Bad S1E1 · 1726 Iron Man · 277222 Catch Me at the Ballpark S1E1 · 269149 Zootopia.</p>
+<label>Title
+<select id="title">
+<option value="movie|550">550 Fight Club (movie)</option>
+<option value="movie|1007757">1007757 Swapped (movie)</option>
+<option value="tv|1396|1|1">1396 Breaking Bad S1E1 (TV)</option>
+<option value="movie|1726">1726 Iron Man (movie)</option>
+<option value="tv|277222|1|1">277222 Catch Me at the Ballpark S1E1 (TV)</option>
+<option value="movie|269149">269149 Zootopia (movie)</option>
+</select></label>
+<label>Lane
+<select id="lane">
+<option value="vidrift">Vidrift (?exit=1)</option>
+<option value="rift">Rift (?brand=FlixHUB&amp;download=1)</option>
+<option value="vidly">Vidly (vidly.pro)</option>
+</select></label>
+<label>Frame variant
+<select id="variant">
+<option value="plain">A — PLAIN (no sandbox, control)</option>
+<option value="mwsguy">B — SANDBOX MWSGuy (allow-scripts allow-same-origin allow-forms allow-presentation)</option>
+<option value="minimal">C — SANDBOX minimal (allow-scripts allow-same-origin)</option>
+</select></label>
+<button onclick="loadFrame()">Load frame</button>
+<button onclick="askState()">Get VidRift state</button>
+<button onclick="clearLog()">Clear log</button>
+<div id="meta" class="box">No frame loaded yet.</div>
+<iframe id="fr" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+<div class="box"><h2>VidRift state (from vidrift:get-state / vidrift:state — labels/values/states only, stream URLs hidden)</h2>
+<pre id="state">—</pre></div>
+<div class="box"><h2>Message log (sanitized)</h2><pre id="log">waiting…</pre></div>
+<div class="box"><h2>Browser-task checklist (do every combination, real clicks only)</h2>
+<ol>
+<li>Load, tap Play inside the frame. Picture? Time progresses (two samples)? Any new tab/popup (count)? Any block/error text inside the frame?</li>
+<li>Open the frame's Audio / Server menu. List EVERY audio/source/server label shown. For VidRift also read the State box above.</li>
+<li>Switch audio where the UI allows (real click). Record: current audio before/after, time before/after (must not restart to 0), picture continuity.</li>
+<li>Fullscreen button: does it expand? Close/exit: does it return?</li>
+<li>Repeat for all 6 titles × 3 lanes × 3 variants (54 loads). Prioritise: Vidly 1726 + 1007757 (Hindi proven in files), VidRift 1396 Evion audio list, Vidly 550 (no Hindi in files).</li>
+</ol></div>
+<script>
+const URLS={
+ vidrift:(t)=>t[0]==='movie'?`https://embed.vidrift.net/embed/movie/${t[1]}?exit=1`:`https://embed.vidrift.net/embed/tv/${t[1]}/${t[2]}/${t[3]}?exit=1`,
+ rift:(t)=>t[0]==='movie'?`https://embed.vidrift.net/embed/movie/${t[1]}?brand=FlixHUB&download=1`:`https://embed.vidrift.net/embed/tv/${t[1]}/${t[2]}/${t[3]}?brand=FlixHUB&download=1`,
+ vidly:(t)=>t[0]==='movie'?`https://vidly.pro/movie/${t[1]}?autoplay=1&theme=aurora`:`https://vidly.pro/tv/${t[1]}/${t[2]}/${t[3]}?autoplay=1&theme=aurora&nextEpisode=1`
+};
+let timer=null;
+function logLine(s){const el=document.getElementById('log');el.textContent=(el.textContent==='waiting…'?'':el.textContent+'\n')+s;}
+function sanitize(v){if(Array.isArray(v))return v.map(sanitize);if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v)){o[k]=/url|src|file|href|token|sig|uri/i.test(k)?'[hidden]':sanitize(v[k]);}return o;}if(typeof v==='string'&&/^https?:\/\//.test(v))return '[hidden-url]';return v;}
+function loadFrame(){
+  const t=document.getElementById('title').value.split('|');
+  const lane=document.getElementById('lane').value;
+  const variant=document.getElementById('variant').value;
+  const url=URLS[lane](t);
+  const fr=document.getElementById('fr');
+  fr.removeAttribute('sandbox');
+  if(variant==='mwsguy')fr.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-presentation');
+  if(variant==='minimal')fr.setAttribute('sandbox','allow-scripts allow-same-origin');
+  document.getElementById('meta').textContent=`Loaded: ${lane} / ${t.join('/')} / ${variant} — ${url}`;
+  logLine(`[${new Date().toLocaleTimeString()}] LOAD lane=${lane} title=${t.join('/')} variant=${variant}`);
+  fr.src=url;
+  if(timer)clearInterval(timer);
+  if(lane!=='vidly'){timer=setInterval(askState,5000);setTimeout(askState,2500);}
+}
+function askState(){const fr=document.getElementById('fr');try{fr.contentWindow.postMessage({type:'vidrift:get-state'},'*');fr.contentWindow.postMessage('vidrift:get-state','*');}catch(e){logLine('get-state error: '+e.message);}}
+function clearLog(){document.getElementById('log').textContent='';document.getElementById('state').textContent='—';}
+window.addEventListener('message',e=>{
+  const d=e.data;if(!d||typeof d!=='object')return;
+  const fr=document.getElementById('fr');if(e.source!==fr.contentWindow)return;
+  const type=d.type||d.action||'(no type)';
+  logLine(`[${new Date().toLocaleTimeString()}] ${e.origin} ${type} keys=${Object.keys(d).join(',')}`);
+  if(type.indexOf('vidrift:state')===0||d.servers||d.sources){
+    const s=document.getElementById('state');
+    const pick={server:d.server,servers:d.servers,source:d.source,sources:d.sources,audio:d.audio,audios:d.audios,quality:d.quality,qualities:d.qualities,subtitle:d.subtitle,subtitles:(d.subtitles||[]).map(x=>x&&x.label?x.label:x)};
+    s.textContent=JSON.stringify(sanitize(pick),null,1);
+  }
+  if(type.indexOf('vidrift:command-error')===0){logLine('COMMAND-ERROR: '+JSON.stringify(sanitize(d)));}
+});
+</script>
+</body></html>
