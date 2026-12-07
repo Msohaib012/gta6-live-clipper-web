@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retest 2026-12-07 — VidLink / Movy / VidRock (browser-direct, TEST ONLY)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:19px;margin:0 0 4px} h2{font-size:17px;margin:22px 0 6px}
+  p,li{font-size:14px;line-height:1.5} .note{color:#aaa}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:14px;margin:0 8px 8px 0;cursor:pointer}
+  .box{background:#111827;border:1px solid #374151;border-radius:8px;padding:12px;margin:8px 0}
+  video{width:100%;max-width:720px;background:#000;border-radius:8px;display:block;margin:8px 0}
+  pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.45;background:#000;border-radius:6px;padding:10px;max-height:340px;overflow:auto}
+  .warn{color:#fca5a5}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dashjs@4.7.4/dist/dash.all.min.js"></script>
+</head>
+<body>
+<h1>Retest 2026-12-07 — VidLink / Movy / VidRock</h1>
+<p class="note">Browser-direct ONLY. No proxy, no Worker, no player wiring. This page only proves or disproves whether a visitor's browser can resolve and play each provider. Signed URLs, cookies and keys are NEVER printed in the logs below (host + path head only). A language <b>label</b> is never proof of a dub — only heard audio is.</p>
+<p class="warn">Cloud-browser test only. Never run this page in the user's in-app/device browser.</p>
+
+<h2>1) VidLink — DASH + signed Cookie (Kunai: enc-dec.app, then vidlink.pro/api/b, header x-playback-environment: webkit)</h2>
+<div class="box">
+  <button onclick="runVidlink(550)">Run Fight Club 550</button>
+  <button onclick="runVidlink(969681)">Run Spider-Man 969681</button>
+  <video id="v-vidlink" controls muted playsinline></video>
+  <pre id="log-vidlink">Not run yet.</pre>
+</div>
+
+<h2>2) Movy — seed + XOR-decrypted lanes (api.wecollege.net, Kunai streamcrypto port)</h2>
+<div class="box">
+  <button onclick="runMovy(550,'Fight Club','1999','movie',1,1)">Run Fight Club 550</button>
+  <button onclick="runMovy(969681,'Spider-Man: Brand New Day','2026','movie',1,1)">Run Spider-Man 969681</button>
+  <button onclick="runMovy(1396,'Breaking Bad','2008','tv',1,1)">Run Breaking Bad 1396 S1E1</button>
+  <video id="v-movy" controls muted playsinline></video>
+  <pre id="log-movy">Not run yet.</pre>
+</div>
+
+<h2>3) VidRock — AES-256-GCM lanes (vidrock.net/api, key fetched at runtime from the public Kunai repo file, never printed)</h2>
+<div class="box">
+  <button onclick="runVidrock(550,'movie',1,1)">Run Fight Club 550</button>
+  <button onclick="runVidrock(969681,'movie',1,1)">Run Spider-Man 969681</button>
+  <button onclick="runVidrock(1396,'tv',1,1)">Run Breaking Bad 1396 S1E1</button>
+  <video id="v-vidrock" controls muted playsinline></video>
+  <pre id="log-vidrock">Not run yet.</pre>
+</div>
+
+<script>
+function ts(){ return new Date().toISOString().slice(11,19); }
+function safeUrl(u){ try{ var x=new URL(u); return x.hostname + x.pathname.slice(0,45); }catch(e){ return String(u).slice(0,60); } }
+function logEl(id,msg){ var el=document.getElementById(id); if(el.textContent==='Not run yet.') el.textContent=''; el.textContent += '['+ts()+'] '+msg+'\n'; el.scrollTop=el.scrollHeight; }
+function hlsAttempt(videoId, url, logId, label){
+  return new Promise(function(resolve){
+    var v=document.getElementById(videoId);
+    try{ v.pause(); }catch(e){}
+    v.removeAttribute('src'); v.load();
+    if(window.Hls && Hls.isSupported()){
+      var hls=new Hls({fragLoadingTimeOut:20000, maxRetry:2});
+      var done=false;
+      var finish=function(ok,why){ if(done) return; done=true; try{hls.destroy();}catch(e){} resolve({ok:ok,why:why,time:v.currentTime}); };
+      hls.on(Hls.Events.MANIFEST_PARSED,function(e,d){ logEl(logId, label+' MANIFEST_PARSED levels='+((d&&d.levels)||[]).length+' audioTracks='+(hls.audioTracks?hls.audioTracks.length:0)); v.play().catch(function(er){ logEl(logId, label+' play() rejected: '+er.message); }); });
+      hls.on(Hls.Events.ERROR,function(e,d){ logEl(logId, label+' HLS ERROR type='+d.type+' details='+d.details+' fatal='+d.fatal+' responseCode='+(d.response?d.response.code:'-')); if(d.fatal) finish(false,'fatal '+d.details); });
+      hls.loadSource(url); hls.attachMedia(v);
+      var t0=Date.now();
+      var iv=setInterval(function(){
+        if(!v.paused && v.currentTime>0){ logEl(logId, label+' PROGRESS currentTime='+v.currentTime.toFixed(1)+' after '+((Date.now()-t0)/1000).toFixed(1)+'s'); }
+        if(Date.now()-t0>15000){ clearInterval(iv); finish(v.currentTime>0,'timeout-15s time='+v.currentTime.toFixed(1)); }
+        if(v.currentTime>5){ clearInterval(iv); finish(true,'time='+v.currentTime.toFixed(1)); }
+      },1000);
+    } else if(v.canPlayType('application/vnd.apple.mpegurl')){
+      logEl(logId, label+' native HLS (Safari).');
+      v.src=url; v.play().catch(function(er){ logEl(logId, label+' play() rejected: '+er.message); });
+      setTimeout(function(){ resolve({ok:v.currentTime>0, why:'native time='+v.currentTime.toFixed(1), time:v.currentTime}); },15000);
+    } else { logEl(logId, label+' HLS NOT SUPPORTED in this browser.'); resolve({ok:false,why:'no-hls',time:0}); }
+  });
+}
+
+/* ---------- VidLink ---------- */
+async function runVidlink(tmdb){
+  var L='log-vidlink'; document.getElementById(L).textContent='';
+  logEl(L,'START VidLink tmdb='+tmdb+' (browser-direct, no proxy)');
+  logEl(L,'libs: Hls='+(typeof Hls!=='undefined')+' dashjs='+(typeof dashjs!=='undefined'));
+  try{
+    var encR=await fetch('https://enc-dec.app/api/enc-vidlink?text='+tmdb,{headers:{accept:'application/json'}});
+    logEl(L,'enc-dec HTTP '+encR.status+' acao='+(encR.headers.get('access-control-allow-origin')||'(none)'));
+    if(!encR.ok) throw new Error('enc-dec failed HTTP '+encR.status);
+    var enc=await encR.json();
+    if(!enc.result) throw new Error('enc-dec 200 but no result field');
+    logEl(L,'enc-dec result present (value not logged).');
+    // NOTE: Referer/Origin/User-Agent are forbidden headers — a browser will NOT send
+    // vidlink.pro values even if code asks. Only x-playback-environment is settable.
+    var apiR=await fetch('https://vidlink.pro/api/b/movie/'+encodeURIComponent(enc.result),{headers:{accept:'*/*','x-playback-environment':'webkit'}});
+    logEl(L,'vidlink API HTTP '+apiR.status+' acao='+(apiR.headers.get('access-control-allow-origin')||'(none)'));
+    if(!apiR.ok) throw new Error('vidlink API failed HTTP '+apiR.status);
+    var d=await apiR.json(); var s=d.stream||{};
+    var caps=s.captions||[];
+    logEl(L,'stream: sourceId='+(d.sourceId||'?')+' type='+s.type+' deliveryType='+s.deliveryType+' requiresProxy='+s.requiresProxy+' flags='+JSON.stringify(s.flags||[]));
+    logEl(L,'playlist host: '+safeUrl(s.playlist||'')+' resolutions='+JSON.stringify((s.playbackMetadata||{}).resolutions||[])+' codec='+((s.playbackMetadata||{}).codecName||'?'));
+    logEl(L,'captions: '+caps.length+' langs='+[...new Set(caps.map(function(c){return c.language||c.label||c.type;}))].join(', ')+' (subtitles only — NOT audio dubs)');
+    logEl(L,'playlistHeaders keys: '+Object.keys(s.playlistHeaders||{}).join(',')+' (Cookie value NEVER logged; length='+(s.playlistHeaders&&s.playlistHeaders.Cookie?String(s.playlistHeaders.Cookie).length:0)+')');
+    if(!s.playlist) throw new Error('no playlist in API response');
+    var mpdR=await fetch(s.playlist);
+    logEl(L,'MPD fetch WITHOUT cookie: HTTP '+mpdR.status+' ct='+(mpdR.headers.get('content-type')||'')+' acao='+(mpdR.headers.get('access-control-allow-origin')||'(none)'));
+    var mpdText=await mpdR.text();
+    logEl(L,'MPD body head: '+mpdText.slice(0,90).replace(/\n/g,' '));
+    if(typeof dashjs==='undefined'){ logEl(L,'RESULT: dash.js library did not load — cannot attempt DASH playback.'); return; }
+    var v=document.getElementById('v-vidlink');
+    var player=dashjs.MediaPlayer().create();
+    player.on(dashjs.MediaPlayer.events.PLAYBACK_STARTED,function(){ logEl(L,'DASH PLAYBACK_STARTED'); });
+    player.on(dashjs.MediaPlayer.events.ERROR,function(e){ logEl(L,'DASH ERROR: '+JSON.stringify(e).slice(0,300)); });
+    player.initialize(v, s.playlist, true);
+    setTimeout(function(){
+      var tracks=[]; try{ tracks=player.getTracksFor('audio')||[]; }catch(e){}
+      logEl(L,'RESULT after 15s: currentTime='+v.currentTime.toFixed(1)+' paused='+v.paused+' audioTracks='+tracks.length+' trackLangs='+tracks.map(function(t){return t.lang;}).join(','));
+      logEl(L, v.currentTime>0 ? 'VIDLINK BROWSER-DIRECT: PLAYED (unexpected — record this).' : 'VIDLINK BROWSER-DIRECT: DID NOT PLAY in 15s (expected: Cookie-gated 403 + no CORS without a proxy).');
+    },15000);
+  }catch(e){ logEl(L,'RESULT: FAILED — '+e.name+': '+e.message); }
+}
+
+/* ---------- Movy decrypt (exact port of Kunai streamcrypto.ts; Buffer -> atob) ---------- */
+var SHA256_K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174];
+var PAYLOAD_MAGIC=[109,118,109,49]; var GOLDEN=0x9e3779b9; var SBOX_SIZE=61;
+function laneParity(e){ return ((e*(e+1))&1)===0; }
+function fmix(h){ h>>>=0; h^=h>>>16; h=Math.imul(h,0x85ebca6b)>>>0; h^=h>>>13; h=Math.imul(h,0xc2b2ae35)>>>0; h^=h>>>16; return h>>>0; }
+function rotl(x,a){ x>>>=0; a&=31; return a===0?x>>>0:((x<<a)|(x>>>(32-a)))>>>0; }
+function keyedFNV(v){ var h=0x811c9dc5; for(var i=0;i<v.length;i++) h=Math.imul(h^v.charCodeAt(i),0x1000193)>>>0; return fmix(h); }
+function oddSeedSBox(seed){ var s=[]; for(var i=0;i<256;i++) s.push(i); var j=0; for(var i2=0;i2<256;i2++){ var si=s[i2]||0; j=(j+si+seed.charCodeAt(i2%seed.length))&255; s[i2]=s[j]||0; s[j]=si; } return s; }
+function oddSeedAcc(seed){ var acc=0x67452301; for(var i=0;i<seed.length;i++){ acc=rotl((acc^Math.imul(seed.charCodeAt(i),SHA256_K[15&i]||0))>>>0,5); } return fmix(acc); }
+function initKeystream(seed,mediaId){
+  if(!laneParity(seed.length)){ var sbox=oddSeedSBox(seed); var record={}; for(var i=0;i<sbox.length;i++) record[i]=sbox[i]||0; return {s:record,acc:oddSeedAcc(seed)}; }
+  var s={}; var n=fmix(keyedFNV(seed)^fmix((mediaId>>>0)^GOLDEN))>>>0;
+  for(var i2=0;i2<8;i2++){ if(laneParity(i2)){ var slot=n%SBOX_SIZE; n=rotl((n+GOLDEN)>>>0,7+(7&i2)); s[slot]=(n^fmix(n))>>>0; n=fmix((n+slot)>>>0); } else { s[i2]=SHA256_K[15&i2]||0; } }
+  return {s:s,acc:fmix(0xa5a5a5a5^n)>>>0};
+}
+function nextWord(ks,counter){ var s=ks.s,acc=ks.acc,slot=acc%SBOX_SIZE,inTable=0-Number(slot in s),r=(s[slot]||0)>>>0,c=Math.imul(GOLDEN,counter+1)>>>0,mixed=(r^c)>>>0,b=(((acc^mixed)>>>0)|((acc&mixed&inTable)>>>0))>>>0,next=fmix((((rotl((b+acc)>>>0,31&slot)^rotl(acc,31&Math.imul(slot,7)))>>>0)+GOLDEN)>>>0); s[slot]=next>>>0; ks.acc=next; return next>>>0; }
+function decodeBase64Url(payload){ var norm=payload.replace(/-/g,'+').replace(/_/g,'/'); while(norm.length%4) norm+='='; var bin=atob(norm); var out=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i); return out; }
+function decryptMovyPayload(payload,seed,mediaId){
+  var cipher=decodeBase64Url(payload); var ks=initKeystream(seed,mediaId); var ksBytes=new Uint8Array(cipher.length); var counter=0;
+  for(var i=0;i<cipher.length;){ var w=nextWord(ks,counter++); ksBytes[i++]=w&255; if(i<cipher.length) ksBytes[i++]=(w>>>8)&255; if(i<cipher.length) ksBytes[i++]=(w>>>16)&255; if(i<cipher.length) ksBytes[i++]=(w>>>24)&255; }
+  var plain=new Uint8Array(cipher.length); for(var j=0;j<cipher.length;j++) plain[j]=(cipher[j]||0)^(ksBytes[j]||0);
+  for(var k=0;k<PAYLOAD_MAGIC.length;k++) if(plain[k]!==PAYLOAD_MAGIC[k]) throw new Error('decrypt failed: bad magic (wrong seed)');
+  return new TextDecoder().decode(plain.subarray(PAYLOAD_MAGIC.length));
+}
+async function runMovy(tmdb,title,year,mediaType,season,episode){
+  var L='log-movy'; document.getElementById(L).textContent='';
+  logEl(L,'START Movy tmdb='+tmdb+' '+title+' '+mediaType+' S'+season+'E'+episode+' (browser-direct, no proxy)');
+  try{
+    var seedR=await fetch('https://api.wecollege.net/seed?mediaId='+tmdb,{headers:{accept:'application/json'}});
+    logEl(L,'seed HTTP '+seedR.status+' acao='+(seedR.headers.get('access-control-allow-origin')||'(none)'));
+    if(!seedR.ok) throw new Error('seed failed HTTP '+seedR.status);
+    var seedJ=await seedR.json(); var seed=seedJ.seed;
+    if(!seed) throw new Error('seed response had no seed');
+    logEl(L,'seed received (value not logged), ttlMs='+seedJ.ttlMs);
+    var params={title:encodeURIComponent(title),mediaType:mediaType,year:year,totalSeasons:'1',seasonId:String(season),episodeId:String(episode),tmdbId:String(tmdb),imdbId:''};
+    var q=new URLSearchParams(Object.assign({},params,{enc:'2',seed:seed}));
+    var laneR=await fetch('https://api.wecollege.net/miami/sources?'+q.toString(),{headers:{accept:'*/*'}});
+    logEl(L,'miami lane HTTP '+laneR.status+' acao='+(laneR.headers.get('access-control-allow-origin')||'(none)'));
+    if(laneR.status===401){ logEl(L,'miami 401: seed rejected (Kunai retries once with a fresh seed — retrying).'); var seedR2=await fetch('https://api.wecollege.net/seed?mediaId='+tmdb,{headers:{accept:'application/json'}}); var seedJ2=await seedR2.json(); q.set('seed',seedJ2.seed); laneR=await fetch('https://api.wecollege.net/miami/sources?'+q.toString(),{headers:{accept:'*/*'}}); logEl(L,'miami retry HTTP '+laneR.status); }
+    if(!laneR.ok) throw new Error('miami lane failed HTTP '+laneR.status);
+    var ct=await laneR.text();
+    var payload=JSON.parse(decryptMovyPayload(ct,seed,tmdb));
+    var srcs=payload.sources||[];
+    logEl(L,'decrypted: sources='+srcs.length+' subtitles(payload)='+(payload.subtitles||[]).length);
+    srcs.forEach(function(s,i){ logEl(L,'  ['+i+'] quality='+(s.quality||'?')+' type='+(s.type||'?')+' host='+safeUrl(s.url||'')); });
+    if(!srcs.length) throw new Error('lane returned no sources');
+    logEl(L,'No language labels on any Movy source (quality only) — no dub is claimed.');
+    var res=await hlsAttempt('v-movy', srcs[0].url, L, 'MOVY miami[0]');
+    logEl(L,'RESULT: '+(res.ok?'PLAYED':'DID NOT PLAY')+' — '+res.why);
+  }catch(e){ logEl(L,'RESULT: FAILED — '+e.name+': '+e.message); }
+}
+
+/* ---------- VidRock ---------- */
+async function fetchVidrockKey(){
+  var r=await fetch('https://raw.githubusercontent.com/KitsuneKode/kunai/main/packages/providers/src/vidrock/direct.ts');
+  if(!r.ok) throw new Error('Kunai raw file HTTP '+r.status);
+  var t=await r.text();
+  var m=t.match(/VIDROCK_KEY_HEX\s*=\s*"([0-9a-fA-F]{64})"/);
+  if(!m) throw new Error('key constant not found in Kunai file (scheme rotated?)');
+  return m[1];
+}
+async function decryptVidrock(ct,keyHex){
+  var b64=ct.replace(/-/g,'+').replace(/_/g,'/');
+  var pad=b64.length%4===2?'==':(b64.length%4===3?'=':'');
+  var bin=atob(b64+pad); var bytes=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  if(bytes.length<28) throw new Error('ciphertext too short');
+  var kb=new Uint8Array(keyHex.length/2); for(var j=0;j<kb.length;j++) kb[j]=parseInt(keyHex.slice(j*2,j*2+2),16);
+  var key=await crypto.subtle.importKey('raw',kb,{name:'AES-GCM'},false,['decrypt']);
+  var plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+  return new TextDecoder().decode(plain);
+}
+async function runVidrock(tmdb,kind,season,episode){
+  var L='log-vidrock'; document.getElementById(L).textContent='';
+  logEl(L,'START VidRock tmdb='+tmdb+' '+kind+' (browser-direct, no proxy)');
+  try{
+    var keyHex=await fetchVidrockKey();
+    logEl(L,'GCM key fetched at runtime from public Kunai file (64 hex chars: yes — value NEVER logged).');
+    var path=kind==='movie' ? 'movie/'+tmdb : 'tv/'+tmdb+'/'+season+'/'+episode;
+    var apiR=await fetch('https://vidrock.net/api/'+path,{headers:{accept:'application/json'}});
+    logEl(L,'VidRock API HTTP '+apiR.status+' acao='+(apiR.headers.get('access-control-allow-origin')||'(none)'));
+    if(!apiR.ok) throw new Error('VidRock API failed HTTP '+apiR.status);
+    var d=await apiR.json();
+    var lanes=[];
+    for(var name in d){ var sv=d[name]||{}; if(!sv.url){ logEl(L,'  '+name+': EMPTY'); continue; } try{ var url=await decryptVidrock(sv.url,keyHex); lanes.push({name:name,lang:sv.language||'',url:url}); logEl(L,'  '+name+': lang='+(sv.language||'(none)')+' decrypted host='+safeUrl(url)); }catch(e){ logEl(L,'  '+name+': DECRYPT FAIL — '+e.message); } }
+    if(!lanes.length) throw new Error('no lane decrypted');
+    logEl(L,'Language values above are catalogue LABELS only — not heard audio, no dub claimed.');
+    var first=lanes[0];
+    var mpR=await fetch(first.url);
+    var mpT=await mpR.text();
+    var realMedia=(mpT.match(/#EXT-X-MEDIA,TYPE=/g)||[]).length;
+    logEl(L,'master probe ['+first.name+']: HTTP '+mpR.status+' ct='+(mpR.headers.get('content-type')||'')+' acao='+(mpR.headers.get('access-control-allow-origin')||'(none)')+' len='+mpT.length+' #EXT-X-MEDIA,TYPE='+realMedia+' #EXT-X-STREAM-INF='+(mpT.match(/#EXT-X-STREAM-INF/g)||[]).length+' #EXTINF='+(mpT.match(/#EXTINF/g)||[]).length);
+    var res=await hlsAttempt('v-vidrock', first.url, L, 'VIDROCK '+first.name);
+    logEl(L,'RESULT: '+(res.ok?'PLAYED':'DID NOT PLAY')+' — '+res.why);
+  }catch(e){ logEl(L,'RESULT: FAILED — '+e.name+': '+e.message); }
+}
+</script>
+</body>
+</html>
