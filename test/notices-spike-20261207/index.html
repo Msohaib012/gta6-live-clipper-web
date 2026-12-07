@@ -63,32 +63,32 @@
   #previewX:focus-visible{outline:2px solid #06130a;outline-offset:2px}
   #previewX svg{width:14px;height:14px}
   /* ---- history popup: click-only, anchored under the bell, header -> center, right side ----
-     Green reading surface: deeper green panel (lime family, darkened for long
-     scrollable lists) with white text. No black/dark-glass background. */
-  #history{position:fixed;top:76px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 76px);min-height:260px;background:#1c7a34;color:#ffffff;border:1px solid rgba(255,255,255,.22);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
+     Light brand-green reading surface (site lime #95FF50, the live site's
+     accent token) with BLACK text — never dark green, never white on green. */
+  #history{position:fixed;top:76px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 76px);min-height:260px;background:var(--lime);color:#0a0f0a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
   @media(max-width:768px){#history{top:64px;height:calc(50vh - 64px)}}
   #history.open{display:flex}
-  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 10px;border-bottom:1px solid rgba(255,255,255,.22)}
+  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 10px;border-bottom:1px solid rgba(6,19,10,.25)}
   #historyHead b{font-size:15px;letter-spacing:.01em}
-  #historyClose{margin-left:auto;width:30px;height:30px;color:#ffffff;transition:background .15s}
-  #historyClose:hover{background:rgba(255,255,255,.14)}
-  #historyClose:focus-visible{outline:2px solid #ffffff;outline-offset:2px}
+  #historyClose{margin-left:auto;width:30px;height:30px;color:#0a0f0a;transition:background .15s}
+  #historyClose:hover{background:rgba(6,19,10,.10)}
+  #historyClose:focus-visible{outline:2px solid #0a0f0a;outline-offset:2px}
   #historyClose svg{width:15px;height:15px}
-  #historyList{overflow-y:auto;padding:6px 10px 12px 12px;flex:1;scrollbar-width:thin;scrollbar-color:rgba(149,255,80,.55) transparent;scrollbar-gutter:stable}
+  #historyList{overflow-y:auto;padding:6px 10px 12px 12px;flex:1;scrollbar-width:thin;scrollbar-color:rgba(6,19,10,.35) transparent;scrollbar-gutter:stable}
   #historyList::-webkit-scrollbar{width:6px}
   #historyList::-webkit-scrollbar-track{background:transparent}
-  #historyList::-webkit-scrollbar-thumb{background:rgba(149,255,80,.55);border-radius:999px}
-  #historyList::-webkit-scrollbar-thumb:hover{background:rgba(149,255,80,.85)}
-  .notice{border-bottom:1px solid rgba(255,255,255,.16);padding:12px 6px;border-radius:8px;transition:background .15s}
-  .notice:hover{background:rgba(255,255,255,.07)}
+  #historyList::-webkit-scrollbar-thumb{background:rgba(6,19,10,.35);border-radius:999px}
+  #historyList::-webkit-scrollbar-thumb:hover{background:rgba(6,19,10,.55)}
+  .notice{border-bottom:1px solid rgba(6,19,10,.18);padding:12px 6px;border-radius:8px;transition:background .15s}
+  .notice:hover{background:rgba(6,19,10,.06)}
   .notice:last-child{border-bottom:0}
-  .nTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#c9f7b2;margin-bottom:5px}
+  .nTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(10,15,10,.65);margin-bottom:5px}
   .nHead{font-size:15px;font-weight:700;line-height:1.3;margin-bottom:4px;word-break:break-word}
-  .nBody{font-size:13.5px;line-height:1.5;color:#eefbe9;white-space:pre-wrap;word-break:break-word}
+  .nBody{font-size:13.5px;line-height:1.5;color:rgba(10,15,10,.88);white-space:pre-wrap;word-break:break-word}
   .nLink{font-size:13px;margin-top:6px}
-  .nLink a{color:#ffffff;text-decoration:underline;text-underline-offset:2px}
-  .nLink a:hover{color:#d9f5c8}
-  #historyEmpty{color:#d9f5c8;font-size:13px;line-height:1.5;text-align:center;padding:24px 12px}
+  .nLink a{color:#0a0f0a;text-decoration:underline;text-underline-offset:2px}
+  .nLink a:hover{color:#1c5a24}
+  #historyEmpty{color:rgba(10,15,10,.75);font-size:13px;line-height:1.5;text-align:center;padding:24px 12px}
   /* ---- page body ---- */
   main{padding:96px 16px 40px;max-width:760px;width:100%;margin:0 auto}
   h1{font-size:20px}
@@ -135,6 +135,13 @@
   <p class="hint">Design: bell in the header. New broadcast &rarr; red dot + small preview bubble under the bell, <b>automatically</b>, with an X. The X clears the preview <b>and</b> the red dot; history stays reachable via the bell. History popup opens <b>only</b> on a bell click, anchored under the bell, header to center, right side. History shows relative time, then heading, then body, newest first, scrollable, last 30 days only (server + client filter).</p>
 
   <div class="card">
+    <h2 style="font-size:16px;margin:0 0 4px">Try the notification flow again</h2>
+    <p class="hint">Once you dismiss a notice (X or bell), it stays hidden until a NEW notice arrives — that is the design, and opening a fresh link does not reset it (the read state lives in this browser). Use Reset to see the current notices again, or send a test notice and watch a new one arrive on its own, no reload needed.</p>
+    <button class="primary" id="resetBtn">Reset demo state (show notifications again)</button>
+    <button class="primary" id="testNoticeBtn" style="margin-left:8px">Send a test notice</button>
+  </div>
+
+  <div class="card">
     <h2 style="font-size:16px;margin:0 0 4px">Admin composer (DEMO gate)</h2>
     <p class="hint">Demo-only password, shown here on purpose for the spike: <code>demo123</code>. Wrong password must be rejected. This composer is NOT wired to any real admin gate or secret.</p>
     <label for="fTitle">Heading</label>
@@ -146,7 +153,6 @@
     <label for="fPass">Demo password</label>
     <input id="fPass" value="demo123" autocomplete="off">
     <button class="primary" id="publishBtn">Publish notice</button>
-    <button class="ghost" id="resetBtn" style="margin-left:8px">Reset demo state (clear localStorage)</button>
   </div>
 
   <div class="card">
@@ -210,7 +216,8 @@
       + ' | preview: ' + (preview.classList.contains('show') ? 'SHOWN' : 'hidden')
       + ' | history popup: ' + (popupOpen ? 'OPEN' : 'closed')
       + ' | seen ids: ' + JSON.stringify(seen)
-      + ' | dismissed preview ids: ' + JSON.stringify(dism);
+      + ' | dismissed preview ids: ' + JSON.stringify(dism)
+      + (fresh(notices).length && unread === 0 ? ' — All read: the dot + preview return automatically when a NEW notice arrives.' : '');
   }
   function renderBell(){
     var seen = loadLS(LS_SEEN);
@@ -314,6 +321,30 @@
         renderState();
       });
   }
+  document.getElementById('testNoticeBtn').addEventListener('click', function(){
+    // One-tap arrival check: publishes a clearly-named test notice, then the
+    // page's own refetch shows the dot + preview without any reload.
+    var when = new Date().toLocaleTimeString();
+    log('POST test notice …');
+    fetch(API + '/api/notices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'demo123', title: 'Spike test notice', message: 'Test notice sent at ' + when + ' to check the dot + preview arrival.' })
+    })
+    .then(function(r){
+      log('POST /api/notices -> HTTP ' + r.status);
+      return r.json().then(function(d){ return { status: r.status, body: d }; });
+    })
+    .then(function(res){
+      if (res.status === 200) {
+        log('Test notice published, id=' + res.body.notice.id + '. Refetching…');
+        fetchNotices();
+      } else {
+        log('Test notice REJECTED: ' + JSON.stringify(res.body));
+      }
+    })
+    .catch(function(err){ log('Test notice FAILED: ' + err.message); });
+  });
   document.getElementById('publishBtn').addEventListener('click', function(){
     var title = document.getElementById('fTitle').value.trim();
     var message = document.getElementById('fMsg').value.trim();
@@ -346,7 +377,10 @@
   log('Spike loaded. Backend: ' + API + ' (Worker + KV, scratch, demo password demo123).');
   log('Rules: preview auto-shows once per notice; X on the preview clears the dot too; history popup opens ONLY on bell click; 30-day retention (server + client).');
   fetchNotices();
-  setInterval(fetchNotices, 30000);
+  setInterval(fetchNotices, 15000);
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) fetchNotices();
+  });
 })();
 </script>
 </body>
