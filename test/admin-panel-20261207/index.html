@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin panel — Notifications — ArenaFlix (TEST ONLY)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  :root{--bg:#050505;--bg2:#0b0b0d;--lime:#95FF50;--surface:rgba(255,255,255,.06);--surface2:rgba(255,255,255,.09);--border:rgba(255,255,255,.09);--text:#ffffff;--muted:#a79fb8;--danger:#ff5a5a;--radius:12px;--font:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
+  body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);overflow-x:hidden}
+  html{overflow-x:hidden}
+  .ambient{position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(112deg,#0a1a10 0%,#0d1f12 22%,#3c2c16 78%,#54401e 100%)}
+  ::selection{background:var(--lime);color:#000}
+  /* ---- slim site header mock: icon order Search -> Save -> Bell (last) ---- */
+  #siteHeader{position:fixed;top:18px;left:0;right:0;z-index:100;display:flex;justify-content:center;pointer-events:none;padding:0 16px}
+  #navPill{pointer-events:auto;display:flex;align-items:center;gap:6px;background:rgba(12,12,14,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--border);border-radius:999px;padding:8px 10px;box-shadow:0 8px 32px rgba(0,0,0,.5);width:100%;max-width:640px}
+  #logo{display:inline-flex;align-items:center;gap:4px;padding:6px 14px 6px 10px;text-decoration:none}
+  #logo svg{width:40px;height:40px;display:block;filter:drop-shadow(0 2px 10px rgba(149,255,80,.35))}
+  #logoWord{font-family:'Baloo 2',sans-serif;font-weight:800;font-size:20px;letter-spacing:.01em;line-height:1;color:#fff}
+  #logoWord .fx{color:var(--lime)}
+  #navFake{display:flex;align-items:center;gap:2px}
+  #navFake a{font-size:14px;font-weight:600;color:var(--muted);padding:9px 18px;border-radius:999px;text-decoration:none;white-space:nowrap}
+  #navFake a.active{color:#06130a;font-weight:700;background:var(--lime);box-shadow:0 0 18px rgba(149,255,80,.35)}
+  #navIcons{display:flex;align-items:center;gap:4px;margin-left:auto}
+  .icon-btn{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--muted);cursor:pointer;padding:0;text-decoration:none}
+  .icon-btn svg{width:19px;height:19px}
+  #adminTag{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#06130a;background:var(--lime);border-radius:999px;padding:6px 12px;white-space:nowrap}
+  @media(min-width:769px){
+    #siteHeader{justify-content:flex-end}
+    #navPill{width:auto;gap:2px;padding:3px 6px}
+    #navFake a{font-size:12px;padding:6px 10px}
+    #logo{font-size:14px;padding:3px 8px 3px 6px}
+    #logo svg{width:28px;height:28px}
+    #logoWord{font-size:15px}
+    .icon-btn{width:28px;height:28px}
+    .icon-btn svg{width:14px;height:14px}
+    #adminTag{font-size:11px;padding:4px 10px}
+  }
+  @media(max-width:768px){
+    #siteHeader{top:0;padding:0}
+    #navPill{max-width:none;border-radius:0;border:none;box-shadow:none;padding:10px 16px;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+    #siteHeader::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,.55),transparent)}
+    #navFake{display:none}
+    #logo{padding-left:0}
+    main{max-width:none;width:100%}
+  }
+  /* ---- layout ---- */
+  main{padding:96px 16px 40px;max-width:760px;width:100%;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px}
+  .hint{font-size:13px;color:var(--muted);line-height:1.5}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin:14px 0}
+  .card h2{font-size:16px;margin:0 0 4px}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+  input,textarea{width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px;font-size:14px;font-family:var(--font)}
+  textarea{min-height:80px;resize:vertical}
+  button.primary{background:var(--lime);color:#06130a;border:0;border-radius:8px;padding:11px 18px;font-size:14px;font-weight:700;cursor:pointer;margin-top:14px}
+  button.primary:disabled{opacity:.55;cursor:default}
+  button.ghost{background:var(--surface2);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer}
+  button.danger{background:transparent;color:var(--danger);border:1px solid rgba(255,90,90,.45);border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+  button.danger.armed{background:var(--danger);color:#fff;border-color:var(--danger)}
+  code{color:var(--lime)}
+  .status{font-size:13.5px;line-height:1.5;margin-top:12px;min-height:20px}
+  .status.ok{color:var(--lime)}
+  .status.err{color:var(--danger)}
+  /* ---- login ---- */
+  #loginWrap{min-height:calc(100vh - 96px);display:flex;align-items:center;justify-content:center}
+  #loginCard{width:100%;max-width:400px}
+  /* ---- sent list ---- */
+  .sent-head{display:flex;align-items:baseline;gap:10px}
+  .sent-head .count{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+  .sent{border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin:12px 0;background:rgba(255,255,255,.03)}
+  .sTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+  .sHead{font-size:16px;font-weight:700;line-height:1.3;margin-bottom:4px;word-break:break-word}
+  .sBody{font-size:14px;line-height:1.5;color:#e8e4f0;white-space:pre-wrap;word-break:break-word}
+  .sLink{font-size:13px;margin-top:6px;word-break:break-all}
+  .sLink a{color:var(--lime);text-decoration:underline;text-underline-offset:2px}
+  .sMeta{display:flex;align-items:center;gap:14px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);flex-wrap:wrap}
+  .sViews{font-size:13px;color:var(--muted)}
+  .sViews b{color:var(--text);font-size:15px}
+  .sMeta .spacer{flex:1}
+  .empty{color:var(--muted);font-size:13.5px;line-height:1.5;text-align:center;padding:20px 10px}
+  .footnote{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:6px}
+  .topbar{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .topbar .spacer{flex:1}
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+<header id="siteHeader">
+  <nav id="navPill" aria-label="Main">
+    <a id="logo" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L11 59 L21 59 L32 22 L43 59 L53 59 Z" fill="#95FF50"/><path d="M32 5 L53 59 L43 59 L32 22 Z" fill="#3a8f1e"/><path d="M22 20 L52 32 L22 44 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><circle cx="31" cy="29.5" r="2.2" fill="#0b0b0d"/><circle cx="37.5" cy="29.5" r="2.2" fill="#0b0b0d"/><path d="M31 34.5 Q34.5 38 38.5 34" stroke="#0b0b0d" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="logoWord"><b>Arena</b><span class="fx">Flix</span></span></a>
+    <div id="navFake"><a href="./" class="active">Home</a><a href="/movies">Movies</a><a href="/tv">TV Shows</a></div>
+    <div id="navIcons">
+      <span id="adminTag">Admin</span>
+      <button class="icon-btn" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
+      <button class="icon-btn" aria-label="My List" title="My List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></button>
+      <a class="icon-btn" href="#sent" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></a>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <!-- Login gate (DEMO ONLY — see the note on the card). -->
+  <div id="loginWrap">
+    <div class="card" id="loginCard">
+      <h2>Admin login</h2>
+      <p class="hint">DEMO login for this prototype only — the gate is checked in this page, and the demo username + password are printed here on purpose. The real username + password will be supplied later, and live wiring will check them on the server.</p>
+      <p class="hint">Demo username: <code>admin</code><br>Demo password: <code>demo123</code></p>
+      <label for="loginUser">Username</label>
+      <input id="loginUser" autocomplete="username" placeholder="Username">
+      <label for="loginPass">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password" placeholder="Password">
+      <div class="status err" id="loginErr" role="alert"></div>
+      <button class="primary" id="loginBtn">Log in</button>
+    </div>
+  </div>
+
+  <!-- Panel (hidden until login). -->
+  <div id="panel" style="display:none">
+    <div class="topbar">
+      <h1 style="margin:0">Notifications</h1>
+      <span class="spacer"></span>
+      <button class="ghost" id="logoutBtn">Log out</button>
+    </div>
+    <p class="hint">Send a broadcast to every visitor on the site. It appears as a popup under the bell, automatically, with no click needed.</p>
+
+    <div class="card">
+      <h2>Send notification</h2>
+      <label for="fTitle">Heading</label>
+      <input id="fTitle" maxlength="120" placeholder="e.g. New movie added">
+      <label for="fMsg">Message</label>
+      <textarea id="fMsg" maxlength="500" placeholder="Message text shown under the heading"></textarea>
+      <label for="fLink">Link (optional)</label>
+      <input id="fLink" maxlength="300" placeholder="https://…">
+      <button class="primary" id="sendBtn">Send</button>
+      <div class="status" id="sendStatus" role="status"></div>
+    </div>
+
+    <div class="card" id="sent">
+      <div class="sent-head"><h2>Sent notifications</h2><span class="count" id="sentCount"></span></div>
+      <p class="hint">Newest first. Views are shown here only — visitors never see view counts. Deleting removes a notice from history and stops it showing as a popup from the next refresh.</p>
+      <div id="sentList"></div>
+      <p class="footnote">Views count the browsers the popup was shown to — one per browser per notice. It is a plain number only; no visitor identities, locations, or names are collected.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var API = 'https://arena-notices-spike.siprasohaib10.workers.dev';
+  var DEMO_USER = 'admin';
+  var DEMO_PASS = 'demo123'; // scratch-only demo gate; real credentials come later
+  var SESSION_KEY = 'af_admin_demo_v1';
+  var RETENTION_MS = 30 * 24 * 3600 * 1000;
+  var notices = [];
+  var armedDelete = null;
+  var armedTimer = null;
+
+  var loginWrap = document.getElementById('loginWrap');
+  var panel = document.getElementById('panel');
+  var loginErr = document.getElementById('loginErr');
+  var sendStatus = document.getElementById('sendStatus');
+  var sentList = document.getElementById('sentList');
+  var sentCount = document.getElementById('sentCount');
+
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function relTime(ts){
+    var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (s < 60) return 'just now';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + (m === 1 ? ' minute ago' : ' minutes ago');
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    var d = Math.floor(h / 24);
+    if (d < 30) return d + (d === 1 ? ' day ago' : ' days ago');
+    var mo = Math.floor(d / 30);
+    return mo + (mo === 1 ? ' month ago' : ' months ago');
+  }
+  function fresh(list){
+    var cut = Date.now() - RETENTION_MS;
+    return list.filter(function(n){ return n.ts > cut; });
+  }
+  function showPanel(show){
+    loginWrap.style.display = show ? 'none' : 'flex';
+    panel.style.display = show ? 'block' : 'none';
+  }
+  function doLogin(){
+    var u = document.getElementById('loginUser').value.trim();
+    var p = document.getElementById('loginPass').value;
+    if (u === DEMO_USER && p === DEMO_PASS) {
+      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
+      loginErr.textContent = '';
+      showPanel(true);
+      fetchNotices();
+    } else {
+      loginErr.textContent = 'Wrong username or password (demo).';
+    }
+  }
+  document.getElementById('loginBtn').addEventListener('click', doLogin);
+  document.getElementById('loginPass').addEventListener('keydown', function(e){ if (e.key === 'Enter') doLogin(); });
+  document.getElementById('logoutBtn').addEventListener('click', function(){
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    document.getElementById('loginPass').value = '';
+    showPanel(false);
+  });
+
+  function renderList(){
+    var list = fresh(notices);
+    sentCount.textContent = list.length ? list.length + (list.length === 1 ? ' notice' : ' notices') : '';
+    if (!list.length) {
+      sentList.innerHTML = '<div class="empty">No notices sent yet. Send your first notification above.</div>';
+      return;
+    }
+    sentList.innerHTML = list.map(function(n){
+      var link = n.link ? '<div class="sLink">Link: <a href="' + esc(n.link) + '" target="_blank" rel="noopener">' + esc(n.link) + '</a></div>' : '';
+      return '<article class="sent" data-id="' + esc(n.id) + '">'
+        + '<div class="sTime">' + esc(relTime(n.ts)) + '</div>'
+        + '<div class="sHead">' + esc(n.title) + '</div>'
+        + '<div class="sBody">' + esc(n.message) + '</div>' + link
+        + '<div class="sMeta"><span class="sViews">Views: <b>' + (n.views || 0) + '</b></span>'
+        + '<span class="spacer"></span>'
+        + '<button class="danger" data-del="' + esc(n.id) + '">Delete</button></div></article>';
+    }).join('');
+    Array.prototype.forEach.call(sentList.querySelectorAll('[data-del]'), function(btn){
+      btn.addEventListener('click', function(){ onDeleteClick(btn.getAttribute('data-del'), btn); });
+    });
+  }
+  function tickTimes(){ if (panel.style.display !== 'none') renderList(); }
+
+  function fetchNotices(){
+    return fetch(API + '/api/notices', { cache: 'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        notices = Array.isArray(data.notices) ? data.notices : [];
+        renderList();
+      })
+      .catch(function(){ sendStatus.textContent = 'Could not reach the server. Check your connection and try again.'; sendStatus.className = 'status err'; });
+  }
+
+  document.getElementById('sendBtn').addEventListener('click', function(){
+    var title = document.getElementById('fTitle').value.trim();
+    var message = document.getElementById('fMsg').value.trim();
+    var link = document.getElementById('fLink').value.trim();
+    if (!title || !message) {
+      sendStatus.textContent = 'Heading and message are required.';
+      sendStatus.className = 'status err';
+      return;
+    }
+    var btn = document.getElementById('sendBtn');
+    btn.disabled = true;
+    sendStatus.textContent = 'Sending…';
+    sendStatus.className = 'status';
+    fetch(API + '/api/notices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: DEMO_PASS, title: title, message: message, link: link })
+    })
+    .then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); })
+    .then(function(res){
+      btn.disabled = false;
+      if (res.status === 200) {
+        document.getElementById('fTitle').value = '';
+        document.getElementById('fMsg').value = '';
+        document.getElementById('fLink').value = '';
+        sendStatus.textContent = 'Sent — now showing to visitors.';
+        sendStatus.className = 'status ok';
+        fetchNotices();
+      } else {
+        sendStatus.textContent = 'Not sent: ' + (res.body.error || ('server error ' + res.status));
+        sendStatus.className = 'status err';
+      }
+    })
+    .catch(function(){
+      btn.disabled = false;
+      sendStatus.textContent = 'Send failed — check your connection and try again.';
+      sendStatus.className = 'status err';
+    });
+  });
+
+  function onDeleteClick(id, btn){
+    if (armedDelete === id) {
+      if (armedTimer) { clearTimeout(armedTimer); armedTimer = null; }
+      armedDelete = null;
+      btn.disabled = true;
+      btn.textContent = 'Deleting…';
+      fetch(API + '/api/notices/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: DEMO_PASS })
+      })
+      .then(function(r){ return r.json().then(function(d){ return { status: r.status, body: d }; }); })
+      .then(function(res){
+        if (res.status === 200) {
+          notices = notices.filter(function(n){ return n.id !== id; });
+          renderList();
+          sendStatus.textContent = 'Deleted — removed from history and will stop showing as a popup.';
+          sendStatus.className = 'status ok';
+        } else {
+          btn.disabled = false;
+          btn.textContent = 'Delete';
+          sendStatus.textContent = 'Delete failed: ' + (res.body.error || ('server error ' + res.status));
+          sendStatus.className = 'status err';
+        }
+      })
+      .catch(function(){
+        btn.disabled = false;
+        btn.textContent = 'Delete';
+        sendStatus.textContent = 'Delete failed — check your connection and try again.';
+        sendStatus.className = 'status err';
+      });
+      return;
+    }
+    // First tap arms the confirm step; a second tap deletes.
+    if (armedTimer) clearTimeout(armedTimer);
+    var prev = sentList.querySelector('.danger.armed');
+    if (prev && prev !== btn) { prev.classList.remove('armed'); prev.textContent = 'Delete'; }
+    armedDelete = id;
+    btn.classList.add('armed');
+    btn.textContent = 'Tap again to delete';
+    armedTimer = setTimeout(function(){
+      armedDelete = null;
+      btn.classList.remove('armed');
+      btn.textContent = 'Delete';
+    }, 3500);
+  }
+
+  // Restore a demo session, if any; otherwise show the login gate.
+  var authed = false;
+  try { authed = sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) {}
+  showPanel(authed);
+  if (authed) fetchNotices();
+  setInterval(function(){ tickTimes(); }, 15000);
+  setInterval(function(){ if (panel.style.display !== 'none') fetchNotices(); }, 15000);
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden && panel.style.display !== 'none') fetchNotices();
+  });
+})();
+</script>
+</body>
+</html>
