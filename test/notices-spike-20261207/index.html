@@ -51,9 +51,11 @@
      Green alert surface (site lime): high-visibility, dark text. */
   #preview{position:absolute;top:calc(100% + 8px);right:0;width:300px;max-width:82vw;background:var(--lime);color:#06130a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);padding:12px 34px 12px 12px;display:none;z-index:120;text-align:left}
   #preview.show{display:block}
-  #previewTitle{font-weight:700;font-size:14px;margin-bottom:4px}
-  #previewMsg{font-size:13px;line-height:1.4;color:#123a1c;white-space:pre-wrap;word-break:break-word}
-  #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:#06130a;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+  #previewTitle{font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px}
+  #previewMsg{font-size:13px;line-height:1.45;color:#123a1c;white-space:pre-wrap;word-break:break-word}
+  #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:#06130a;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;transition:background .15s}
+  #previewX:hover{background:rgba(6,19,10,.10)}
+  #previewX:focus-visible{outline:2px solid #06130a;outline-offset:2px}
   #previewX svg{width:14px;height:14px}
   /* ---- history popup: click-only, anchored under the bell, header -> center, right side ----
      Green reading surface: deeper green panel (lime family, darkened for long
@@ -61,19 +63,27 @@
   #history{position:fixed;top:76px;right:12px;width:min(360px,calc(100vw - 24px));height:calc(50vh - 76px);min-height:260px;background:#1c7a34;color:#ffffff;border:1px solid rgba(255,255,255,.22);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;flex-direction:column;z-index:110;overflow:hidden}
   @media(max-width:768px){#history{top:64px;height:calc(50vh - 64px)}}
   #history.open{display:flex}
-  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 8px;border-bottom:1px solid rgba(255,255,255,.22)}
-  #historyHead b{font-size:15px}
-  #historyClose{margin-left:auto;width:30px;height:30px;color:#ffffff}
+  #historyHead{display:flex;align-items:center;gap:8px;padding:12px 12px 10px;border-bottom:1px solid rgba(255,255,255,.22)}
+  #historyHead b{font-size:15px;letter-spacing:.01em}
+  #historyClose{margin-left:auto;width:30px;height:30px;color:#ffffff;transition:background .15s}
+  #historyClose:hover{background:rgba(255,255,255,.14)}
+  #historyClose:focus-visible{outline:2px solid #ffffff;outline-offset:2px}
   #historyClose svg{width:15px;height:15px}
-  #historyList{overflow-y:auto;padding:6px 12px 12px;flex:1}
-  .notice{border-bottom:1px solid rgba(255,255,255,.16);padding:12px 2px}
+  #historyList{overflow-y:auto;padding:6px 10px 12px 12px;flex:1;scrollbar-width:thin;scrollbar-color:rgba(149,255,80,.55) transparent;scrollbar-gutter:stable}
+  #historyList::-webkit-scrollbar{width:6px}
+  #historyList::-webkit-scrollbar-track{background:transparent}
+  #historyList::-webkit-scrollbar-thumb{background:rgba(149,255,80,.55);border-radius:999px}
+  #historyList::-webkit-scrollbar-thumb:hover{background:rgba(149,255,80,.85)}
+  .notice{border-bottom:1px solid rgba(255,255,255,.16);padding:12px 6px;border-radius:8px;transition:background .15s}
+  .notice:hover{background:rgba(255,255,255,.07)}
   .notice:last-child{border-bottom:0}
-  .nTime{font-size:12px;color:#c9f7b2;margin-bottom:4px}
-  .nHead{font-size:15px;font-weight:700;margin-bottom:4px;word-break:break-word}
-  .nBody{font-size:13.5px;line-height:1.45;color:#eefbe9;white-space:pre-wrap;word-break:break-word}
+  .nTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#c9f7b2;margin-bottom:5px}
+  .nHead{font-size:15px;font-weight:700;line-height:1.3;margin-bottom:4px;word-break:break-word}
+  .nBody{font-size:13.5px;line-height:1.5;color:#eefbe9;white-space:pre-wrap;word-break:break-word}
   .nLink{font-size:13px;margin-top:6px}
-  .nLink a{color:#ffffff;text-decoration:underline}
-  #historyEmpty{color:#d9f5c8;font-size:13px;padding:14px 2px}
+  .nLink a{color:#ffffff;text-decoration:underline;text-underline-offset:2px}
+  .nLink a:hover{color:#d9f5c8}
+  #historyEmpty{color:#d9f5c8;font-size:13px;line-height:1.5;text-align:center;padding:24px 12px}
   /* ---- page body ---- */
   main{padding:96px 16px 40px;max-width:760px;margin:0 auto}
   h1{font-size:20px}
