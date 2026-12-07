@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.132</title>
+<title>Nova Player — v6.133</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -149,7 +149,12 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    v6.132 (his order 20:41 PKT, slow internet 4-5s): flag images
    w40 -> w20 (smaller/faster, display stays 24x16) and launcher
    movie title smaller: clamp(34px,5.4vw,64px) -> clamp(26px,4.2vw,48px).
-   Nothing else changed. */
+   Nothing else changed.
+   v6.133 (his phone proof 20:46 PKT, slow net): flags are now INLINE
+   SVGs (zero network requests, no empty boxes while loading; es/hr/sa/pt
+   use the instant code chip — their full-detail SVGs are 10KB-153KB each)
+   and the launcher logo is capped w300 with the text title shown FIRST
+   until the logo actually loads. Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1038,10 +1043,11 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 /* v6.131: country flags on Audio/Captions rows + caption search (rows only). */
 .subflag{flex:none;width:24px;height:16px;border-radius:3px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}
 .subflag img{width:24px;height:16px;object-fit:cover;display:block;opacity:.8}
+.subflag svg{width:24px;height:16px;display:block;opacity:.8}
 .subflag-code{display:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1;text-transform:uppercase;color:var(--mut)}
 .subflag-noimg .subflag-code{display:inline-flex}
 .subflag-blank{background:transparent}
-.opt:hover .subflag img,.srow:hover .subflag img{opacity:1}
+.opt:hover .subflag img,.srow:hover .subflag img,.opt:hover .subflag svg,.srow:hover .subflag svg{opacity:1}
 .opt-l{display:flex;align-items:center;gap:10px;min-width:0}
 .subsearch{padding:2px 2px 10px}
 .subsearch-input{width:100%;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--fg);font-size:14px;line-height:20px;outline:none}
@@ -1252,9 +1258,9 @@ var META_HOST_TITLE = !DEMO[MEDIA_TMDB] && !!qp.get("title");
    in the launcher, NOT the video stream): TMDB art URLs are capped at USE time
    so every source (SEO chunks, logo bucket, host meta, DEMO) loads the light
    file and the launcher paints fast on a slow net. Backdrop: original/w1280
-   -> w780. Front logo: original/w780/w1280 -> w500 (crisp on phones). */
+   -> w780. Front logo: original/w500/w780/w1280 -> w300 (smaller/faster on slow nets; display is CSS-capped). */
 function capBgUrl(u){ return String(u || "").replace(/\/t\/p\/(original|w1280)\//, "/t/p/w780/"); }
-function capLogoUrl(u){ return String(u || "").replace(/\/t\/p\/(original|w780|w1280)\//, "/t/p/w500/"); }
+function capLogoUrl(u){ return String(u || "").replace(/\/t\/p\/(original|w500|w780|w1280)\//, "/t/p/w300/"); }
 function paintBg(){
   if (!META.bg) return;
   var bgUrl = capBgUrl(META.bg);
@@ -1302,7 +1308,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.132"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.133"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1471,12 +1477,14 @@ function paintLogo(){
   var li = $("logoImg"); if (!li) return;
   if (META.logo) {
     var logoUrl = capLogoUrl(META.logo);
-    if (li.getAttribute("src") !== logoUrl) { li.src = logoUrl; li.alt = META.title || ""; }
-    li.classList.remove("hidden");
-    var lt = $("lauTitle"); if (lt) lt.classList.add("hidden");
+    var lt = $("lauTitle");
+    if (lt) { lt.textContent = META.title; lt.classList.remove("hidden"); }
     if (!li._logoBound) { li._logoBound = true;
+      li.addEventListener("load", function(){ li.classList.remove("hidden"); var t = $("lauTitle"); if (t) t.classList.add("hidden"); });
       li.addEventListener("error", function(){ li.classList.add("hidden"); var t = $("lauTitle"); if (t) { t.textContent = META.title; t.classList.remove("hidden"); } });
     }
+    if (li.getAttribute("src") !== logoUrl) { li.src = logoUrl; li.alt = META.title || ""; li.classList.add("hidden"); }
+    if (li.complete && li.naturalWidth > 0) { li.classList.remove("hidden"); if (lt) lt.classList.add("hidden"); }
   } else {
     li.classList.add("hidden"); li.removeAttribute("src");
     var lt2 = $("lauTitle"); if (lt2) { if (META_HAS_DEMO || logoDone || metaDone || META_HOST_TITLE) { lt2.textContent = META.title; lt2.classList.remove("hidden"); } else { lt2.classList.add("hidden"); } }
@@ -2254,14 +2262,16 @@ if (META.bg) {
 } else {
   $("lauCenter").classList.add("in");
 }
-/* Logo attempted immediately; text title only as the error fallback. */
+/* Logo attempted immediately; text title shows first and is replaced
+   only when the logo actually loads (v6.133 title-first). */
 if (META.logo) {
   var li = $("logoImg");
-  li.src = META.logo; li.alt = META.title;
-  li.classList.remove("hidden"); $("lauTitle").classList.add("hidden");
+  $("lauTitle").textContent = META.title; $("lauTitle").classList.remove("hidden");
+  li.classList.add("hidden");
   li.addEventListener("load", function(){ li.classList.remove("hidden"); $("lauTitle").classList.add("hidden"); });
   li.addEventListener("error", function(){ li.classList.add("hidden"); $("lauTitle").textContent = META.title; $("lauTitle").classList.remove("hidden"); });
-  $("lauTitle").textContent = META.title;
+  li.src = capLogoUrl(META.logo); li.alt = META.title;
+  if (li.complete && li.naturalWidth > 0) { li.classList.remove("hidden"); $("lauTitle").classList.add("hidden"); }
 } else {
   $("lauTitle").textContent = META.title;
 }
@@ -4916,8 +4926,8 @@ function subTracks(){
   });
   return out;
 }
-/* v6.131: caption/audio flags — flagcdn 24x16 image, 2-letter code
-   chip fallback (image blocked/failed, or no country for the language). */
+/* v6.133: caption/audio flags — INLINE SVG (zero requests), 2-letter code
+   chip fallback (no country for the language, or an omitted oversize flag). */
 function subFlagCc(label, lang){
   var l = (lang || "").toLowerCase().split(/[-_]/)[0];
   var l3 = { hin:"hi", eng:"en", tam:"ta", tel:"te", mal:"ml", kan:"kn", ben:"bn", mar:"mr", pan:"pa", guj:"gu", urd:"ur", spa:"es", fra:"fr", deu:"de", ger:"de", ita:"it", jpn:"ja", por:"pt", tur:"tr", ces:"cs", cze:"cs", hun:"hu", pol:"pl", ara:"ar", rus:"ru", kor:"ko", zho:"zh", dan:"da", nld:"nl", swe:"sv", nor:"no", nob:"no", nb:"no", fin:"fi", ell:"el", tha:"th", ind:"id", msa:"ms", vie:"vi", ukr:"uk", heb:"he", iw:"he", fas:"fa", hrv:"hr", scr:"hr", ron:"ro", rum:"ro" };
@@ -4930,11 +4940,51 @@ function subFlagCc(label, lang){
   var code = (l || (label || "").replace(/[^a-zA-Z]/g, "").substring(0, 2) || "??").substring(0, 2).toUpperCase();
   return { cc: null, code: code };
 }
+/* v6.133: inline flag SVGs (flagcdn, fetched 2026-12-07; es/hr/sa/pt omitted: full-detail emblem SVGs 10KB-153KB each, those rows use the code chip). No network requests at render time. */
+var FLAG_SVG = {
+  "bd": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 6\"><path fill=\"#006a4e\" d=\"M0 0h10v6H0z\"/><circle cx=\"4.5\" cy=\"3\" r=\"2\" fill=\"#f42a41\"/></svg>",
+  "cn": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><path fill=\"#EE1C25\" d=\"M0 0h900v600H0\"/><g transform=\"matrix(3 0 0 3 150 150)\"><path id=\"a\" fill=\"#FF0\" d=\"m0-30 17.634 54.27-46.166-33.54h57.064l-46.166 33.54Z\"/></g><use xlink:href=\"#a\" transform=\"rotate(23.036 2.784 766.082)\"/><use xlink:href=\"#a\" transform=\"rotate(45.87 38.201 485.396)\"/><use xlink:href=\"#a\" transform=\"rotate(69.945 29.892 362.328)\"/><use xlink:href=\"#a\" transform=\"rotate(20.66 -590.66 957.955)\"/></svg>",
+  "cz": "<svg preserveAspectRatio=\"xMidYMid slice\" version=\"1.0\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#d7141a\" d=\"M0 0h900v600H0z\"/><path fill=\"#fff\" d=\"M0 0h900v300H0z\"/><path d=\"M450 300 0 0v600z\" fill=\"#11457e\"/></svg>",
+  "de": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 5 3\"><path d=\"M0 0h5v3H0z\"/><path fill=\"#D00\" d=\"M0 1h5v2H0z\"/><path fill=\"#FFCE00\" d=\"M0 2h5v1H0z\"/></svg>",
+  "dk": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 37 28\"><path fill=\"#c8102e\" d=\"M0 0h37v28H0Z\"/><path stroke=\"#fff\" stroke-width=\"4\" d=\"M0 14h37M14 0v28\"/></svg>",
+  "fi": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 18 11\"><path fill=\"#fff\" d=\"M0 0h18v11H0z\"/><path d=\"M0 5.5h18M6.5 0v11\" stroke=\"#002F6C\" stroke-width=\"3\"/></svg>",
+  "fr": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#CE1126\" d=\"M0 0h900v600H0\"/><path fill=\"#fff\" d=\"M0 0h600v600H0\"/><path fill=\"#002654\" d=\"M0 0h300v600H0\"/></svg>",
+  "gb": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 30\"><clipPath id=\"a\"><path d=\"M0 0v30h60V0z\"/></clipPath><clipPath id=\"b\"><path d=\"M30 15h30v15zv15H0zH0V0zV0h30z\"/></clipPath><g clip-path=\"url(#a)\"><path d=\"M0 0v30h60V0z\" fill=\"#012169\"/><path d=\"m0 0 60 30m0-30L0 30\" stroke=\"#fff\" stroke-width=\"6\"/><path d=\"m0 0 60 30m0-30L0 30\" clip-path=\"url(#b)\" stroke=\"#C8102E\" stroke-width=\"4\"/><path d=\"M30 0v30M0 15h60\" stroke=\"#fff\" stroke-width=\"10\"/><path d=\"M30 0v30M0 15h60\" stroke=\"#C8102E\" stroke-width=\"6\"/></g></svg>",
+  "gr": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 27 18\"><path fill=\"#0D5EAF\" d=\"M0 0h27v18H0z\"/><path fill=\"none\" stroke-width=\"2\" stroke=\"#FFF\" d=\"M5 0v11M0 5h10m0-2h17M10 7h17M0 11h27M0 15h27\"/></svg>",
+  "hu": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h1200v600H0\" fill=\"#477050\"/><path d=\"M0 0h1200v400H0\" fill=\"#fff\"/><path d=\"M0 0h1200v200H0\" fill=\"#ce2939\"/></svg>",
+  "id": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#fff\" d=\"M0 0h900v600H0z\"/><path fill=\"red\" d=\"M0 0h900v300H0z\"/></svg>",
+  "il": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h1100v800H0Z\" fill=\"#fff\"/><path d=\"M0 75h1100v125H0ZM0 600h1100v125H0Z\" fill=\"#0038b8\"/><path d=\"M423.816 472.853h252.368L550 254.295ZM550 545.705l126.184-218.558H423.816Z\" fill=\"none\" stroke=\"#0038b8\" stroke-width=\"27.5\"/></svg>",
+  "in": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" fill=\"#07038D\" viewBox=\"-45 -30 90 60\"><path fill=\"#FFF\" d=\"M-45-30h90v60h-90z\"/><path fill=\"#FF6820\" d=\"M-45-30h90v20h-90z\"/><path fill=\"#046A38\" d=\"M-45 10h90v20h-90z\"/><circle r=\"9.25\"/><circle r=\"8\" fill=\"#FFF\"/><circle r=\"1.6\"/><g id=\"d\"><g id=\"c\"><g id=\"b\"><g id=\"a\"><path d=\"m0-8 .3 4.814L0-.802l-.3-2.384z\"/><circle cy=\"-8\" r=\".35\" transform=\"rotate(7.5)\"/></g><use xlink:href=\"#a\" transform=\"scale(-1)\"/></g><use xlink:href=\"#b\" transform=\"rotate(15)\"/></g><use xlink:href=\"#c\" transform=\"rotate(30)\"/></g><use xlink:href=\"#d\" transform=\"rotate(60)\"/><use xlink:href=\"#d\" transform=\"rotate(120)\"/></svg>",
+  "ir": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><path fill=\"#da0000\" d=\"M0 0h630v360H0z\"/><path fill=\"#fff\" d=\"M0 0h630v240H0z\"/><path fill=\"#239f40\" d=\"M0 0h630v120H0z\"/><g transform=\"translate(8.4 100.4)\"><g id=\"e\"><g id=\"c\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\"><path id=\"b\" d=\"M0 1h26M1 10V5h8v4h8V5h-5M4 9h2m20 0h-5V5h8m0-5v9h8V0m-4 0v9\" transform=\"scale(1.4)\"/><path id=\"a\" d=\"M0 7h9m1 0h9\" transform=\"scale(2.8)\"/><use xlink:href=\"#a\" y=\"120\"/><use xlink:href=\"#b\" y=\"145.2\"/></g><g id=\"d\"><use xlink:href=\"#c\" x=\"56\"/><use xlink:href=\"#c\" x=\"112\"/><use xlink:href=\"#c\" x=\"168\"/></g></g><use xlink:href=\"#d\" x=\"168\"/><use xlink:href=\"#e\" x=\"392\"/></g><g fill=\"#da0000\" transform=\"matrix(45 0 0 45 315 180)\"><g id=\"f\"><path d=\"M1.016-.016a.78.78 0 0 1-.414.687A1.004 1.004 0 0 0 .444-.741L.4-.775a.776.776 0 0 1 .617.76\"/><path d=\"M.656-.047A.927.927 0 0 1-.557.834l.05.001A1.016 1.016 0 0 0 .333-.749a.92.92 0 0 1 .322.702M.262-.944A.142.142 0 0 1 0-.869l-.017-.017L0-.969A.132.132 0 0 0 .25-1a.14.14 0 0 1 .012.056\"/><path d=\"M.12-.714A.3.3 0 0 1 0-.81l-.05.794L0 1 .079.892l.01-.25L.1.38.101.348V.335L.105.281.111.117l.005-.132.002-.039.002-.048zM0-.55Zm0 .865Z\"/></g><use xlink:href=\"#f\" transform=\"scale(-1 1)\"/></g></svg>",
+  "it": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 3 2\"><path fill=\"#009246\" d=\"M0 0h3v2H0z\"/><path fill=\"#fff\" d=\"M1 0h2v2H1z\"/><path fill=\"#ce2b37\" d=\"M2 0h1v2H2z\"/></svg>",
+  "jp": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#fff\" d=\"M0 0h900v600H0z\"/><circle fill=\"#bc002d\" cx=\"450\" cy=\"300\" r=\"180\"/></svg>",
+  "kr": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-72 -48 144 96\"><path fill=\"#fff\" d=\"M-72-48v96H72v-96z\"/><g stroke=\"#000\" stroke-width=\"4\"><path d=\"M-34.946-37.72-48.26-17.75m4.992 3.328 13.313-19.97m4.992 3.329-13.312 19.969m63.236 42.157 6.101-9.152m1.11-1.664 6.101-9.153m4.993 3.328-6.102 9.153m-1.11 1.664-6.101 9.152m4.992 3.329 6.102-9.153m1.11-1.664 6.1-9.153M-48.259 17.75l13.313 19.97m4.992-3.329-6.102-9.152m-1.109-1.664-6.102-9.153m4.993-3.328 13.312 19.97m63.236-42.158-6.101-9.153m-1.11-1.664-6.101-9.152m4.992-3.328 13.313 19.969m4.992-3.328-6.102-9.153m-1.11-1.664-6.1-9.153\"/></g><path fill=\"#cd2e3a\" d=\"M9.985 6.656A18 18 0 1 1-19.97-13.313a24 24 0 1 1 39.938 26.626\"/><path fill=\"#0047a0\" d=\"M0 0a12 12 0 1 1 19.97 13.313 24 24 0 1 1-39.94-26.626A12 12 0 1 0 0 0\"/></svg>",
+  "my": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 13440 6720\" fill=\"none\"><path fill=\"#fff\" d=\"M0 0h13440v6720H0z\"/><path stroke=\"#c00\" d=\"M480 240h12960m0 960H480m0 960h12960m0 960H480\" stroke-width=\"480\"/><path fill=\"#006\" d=\"M0 0h6720v4080H0z\"/><path stroke=\"#c00\" d=\"M0 4080h13440m0 960H0m0 960h13440\" stroke-width=\"480\"/><path fill=\"#fc0\" d=\"m4200 720 107 732 414-613-222 706 639-373-506 540 738-59-690 267 690 267-738-59 506 540-639-373 222 706-414-613-107 732-107-732-414 613 222-706-639 373 506-540-738 59 690-267-690-267 738 59-506-540 639 373-222-706 414 613zm-600 30a1280 1280 0 1 0 0 2340 1440 1440 0 1 1 0-2340z\"/></svg>",
+  "nl": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 6\"><path fill=\"#21468B\" d=\"M0 0h9v6H0z\"/><path fill=\"#FFF\" d=\"M0 0h9v4H0z\"/><path fill=\"#AE1C28\" d=\"M0 0h9v2H0z\"/></svg>",
+  "no": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 22 16\"><path fill=\"#ba0c2f\" d=\"M0 0h22v16H0z\"/><path d=\"M0 8h22M8 0v16\" stroke=\"#fff\" stroke-width=\"4\"/><path d=\"M0 8h22M8 0v16\" stroke=\"#00205b\" stroke-width=\"2\"/></svg>",
+  "ph": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"-28 -45 180 90\" fill=\"#fcd116\"><path fill=\"#0038a8\" d=\"M-28-45h180V0L0 44z\"/><path fill=\"#ce1126\" d=\"M0 0h152v45H-28z\"/><path fill=\"#fff\" d=\"M49.942 0-28 45v-90z\"/><circle r=\"9\"/><g id=\"c\"><g id=\"b\"><path id=\"a\" d=\"m0 0-3.164-15.909.945-.946zl-1.169-17.831L0-19l1.169 1.169zl2.219-16.855.945.946z\"/><use transform=\"scale(-1)\" xlink:href=\"#a\"/></g><use transform=\"rotate(90)\" xlink:href=\"#b\"/></g><use transform=\"rotate(45)\" xlink:href=\"#c\"/><path id=\"d\" d=\"M40.942 0 37.56 1.176l-.073 3.579-2.163-2.853-3.427 1.037L33.942 0l-2.045-2.939 3.427 1.037 2.163-2.853.073 3.579z\"/><use transform=\"rotate(120 -2.019 0)\" xlink:href=\"#d\"/><use transform=\"rotate(240 -2.019 0)\" xlink:href=\"#d\"/></svg>",
+  "pk": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-75 -40 120 80\"><path fill=\"#fff\" d=\"M-75-40H45v80H-75z\"/><path fill=\"#01411C\" d=\"M-45-40h90v80h-90z\"/><circle r=\"24\" fill=\"#fff\"/><circle r=\"22\" cx=\"-7\" cy=\"-40\" fill=\"#01411C\" transform=\"rotate(-41.634 45 -40)\"/><path fill=\"#fff\" d=\"m8.751-17.959 10.11 11.373L3.997-9.844l13.94-6.1-7.692 13.129z\"/></svg>",
+  "pl": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 5\"><path fill=\"#dc143c\" d=\"M0 0h8v5H0z\"/><path fill=\"#fff\" d=\"M0 0h8v2.5H0z\"/></svg>",
+  "ro": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 3 2\"><path fill=\"#002B7F\" d=\"M0 0h3v2H0z\"/><path fill=\"#FCD116\" d=\"M1 0h2v2H1z\"/><path fill=\"#CE1126\" d=\"M2 0h1v2H2z\"/></svg>",
+  "ru": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 6\"><path fill=\"#fff\" d=\"M0 0h9v3H0z\"/><path fill=\"#d52b1e\" d=\"M0 3h9v3H0z\"/><path fill=\"#0039a6\" d=\"M0 2h9v2H0z\"/></svg>",
+  "se": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 5\"><path fill=\"#005293\" d=\"M0 0h8v5H0Z\"/><path stroke=\"#fecb00\" d=\"M0 2.5h8M3 0v5\"/></svg>",
+  "th": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#A51931\" d=\"M0 0h900v600H0z\"/><path fill=\"#F4F5F8\" d=\"M0 100h900v400H0z\"/><path fill=\"#2D2A4A\" d=\"M0 200h900v200H0z\"/></svg>",
+  "tr": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 -30000 90000 60000\"><path fill=\"#e30a17\" d=\"M0-30000h90000v60000H0z\"/><path fill=\"#fff\" d=\"m41750 0 13568-4408-8386 11541V-7133l8386 11541zm925 8021a15000 15000 0 1 1 0-16042 12000 12000 0 1 0 0 16042z\"/></svg>",
+  "ua": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#005BBB\" d=\"M0 0h1200v800H0z\"/><path fill=\"#FFD500\" d=\"M0 400h1200v400H0z\"/></svg>",
+  "vn": "<svg preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 30 20\"><path fill=\"red\" d=\"M0 0h30v20H0z\"/><path fill=\"#ffeb00\" d=\"m15 4-3.53 10.85 9.24-6.7H9.29l9.24 6.7z\"/></svg>",
+};
+var __flagUid = 0;
+function flagSvgInline(svg){
+  var u = ++__flagUid;
+  return svg.replace(/id="([^"]+)"/g, function(m, id){ return 'id="' + id + '-u' + u + '"'; })
+    .replace(/url\(#([^)]+)\)/g, function(m, id){ return 'url(#' + id + '-u' + u + ')'; })
+    .replace(/xlink:href="#([^"]+)"/g, function(m, id){ return 'xlink:href="#' + id + '-u' + u + '"'; });
+}
 function subFlagHtml(label, lang){
   var f = subFlagCc(label, lang);
   var chip = '<span class="subflag-code">' + f.code + '</span>';
-  if (!f.cc) return '<span class="subflag subflag-noimg">' + chip + '</span>';
-  return '<span class="subflag"><img src="https://flagcdn.com/w20/' + f.cc + '.png" alt="" loading="lazy" onerror="this.style.display=\'none\';var c=this.parentNode.querySelector(\'.subflag-code\');if(c)c.style.display=\'inline-flex\';">' + chip + '</span>';
+  if (!f.cc || !FLAG_SVG[f.cc]) return '<span class="subflag subflag-noimg">' + chip + '</span>';
+  return '<span class="subflag">' + flagSvgInline(FLAG_SVG[f.cc]) + '</span>';
 }
 function subLblAttr(lb){ return lb.replace(/&/g, "&amp;").replace(/"/g, "&quot;"); }
 /* v6.131: subtitle search — filters rows in place (no re-render, focus
