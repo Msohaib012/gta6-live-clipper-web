@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.124</title>
+<title>Nova Player — v6.125</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -67,6 +67,18 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    centered — only the box it fills shrinks. Nxsha-only: Vidly gets
    NO inset and NO geometry change in v6.124 (landscape fallback
    only, see applyLaneChrome).
+   v6.125 (his phone verdicts on v6.124): inset 14px was NOT enough
+   (bars still too close to the edges) — NXSHA_INSET is now 28px.
+   AND the scale is capped at 1.0: in landscape the old scale
+   (containerWidth/700 > 1) enlarged every inner button; the layout
+   width is now max(700, containerWidth) so scale never exceeds 1
+   and buttons render at natural size, while the portrait guard
+   (layout width > 639) still holds. AND Nova's #btnFs no longer
+   covers the embed's own bottom-right fullscreen button in
+   landscape: on .lane-fs lanes #botblock is lifted 64px in the
+   landscape media query, so the inner button is tappable and
+   Nova's button (fullscreen + landscape lock) stays reachable
+   above it.
    FULLSCREEN root cause (inspected, not guessed): the iframe ALREADY
    carried allowfullscreen + allow="autoplay; fullscreen;
    encrypted-media; picture-in-picture" (UNCHANGED — the
@@ -100,6 +112,12 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
 #vw.lane-fs #ctlRow{justify-content:flex-end}
 #vw.lane-fs #botblock{pointer-events:none}
 #vw.lane-fs #botblock #btnFs{pointer-events:auto}
+/* v6.125: in landscape Nova's #btnFs sat exactly over the embed's own
+   bottom-right fullscreen button (same corner), so taps meant for the
+   inner button hit Nova's button instead. On fallback lanes the strip
+   is lifted 64px in landscape so the inner button is tappable and
+   Nova's button (the landscape-lock path) stays reachable above it. */
+@media (orientation:landscape) and (max-height:500px){#vw.lane-fs #botblock{bottom:64px}}
 #vid{object-fit:contain}
 /* v6.78: tap shield — a transparent layer over the video surface (DOM
    order: above the video, below the embed frame, below every bar/overlay).
@@ -1197,7 +1215,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.124"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.125"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1435,7 +1453,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only; v6.124: Nxsha frame inset (14px top/bottom) + landscape fallback (.lane-fs) for vidrift/rift/vidly + Nxsha landscape bottom-tap fix, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only; v6.124: Nxsha frame inset (14px top/bottom) + landscape fallback (.lane-fs) for vidrift/rift/vidly + Nxsha landscape bottom-tap fix, TEST only; v6.125: Nxsha inset 14->28px + scale capped at 1.0 (layout width max(700, containerWidth)) + .lane-fs #botblock lifted 64px in landscape so Nova #btnFs no longer covers the embed's own fullscreen button, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -3789,16 +3807,23 @@ function playNative(streams){
    v6.124: the scaled box fills #vw minus NXSHA_INSET top and bottom
    (his screenshot verdict — header below the server-icon row, bottom
    bar lifted by the same amount); layout height is computed from the
-   INSET height and the frame is offset down by the inset. */
+   INSET height and the frame is offset down by the inset.
+   v6.125: inset 14 -> 28 (his phone verdict: 14px was not enough),
+   and the scale is CAPPED at 1.0 — layout width is now
+   max(700, containerWidth), so in landscape the frame is laid out
+   at the container's own width instead of being upscaled from 700
+   (the upscale made every inner button look huge); the portrait
+   guard (layout width > 639) is unchanged. */
 var NXSHA_LAYOUT_W = 700;
-var NXSHA_INSET = 14;
+var NXSHA_INSET = 28;
 function fitNxshaScale(){
   try {
     if (!frame.classList.contains("nxsha-scale")) return;
     var vwEl = $("vw"), cw = vwEl.clientWidth, ch = vwEl.clientHeight;
     if (!cw || !ch) return;
-    var s = cw / NXSHA_LAYOUT_W;
-    frame.style.width = NXSHA_LAYOUT_W + "px";
+    var lw = Math.max(NXSHA_LAYOUT_W, cw);
+    var s = cw / lw;
+    frame.style.width = lw + "px";
     frame.style.height = ((ch - 2 * NXSHA_INSET) / s) + "px";
     frame.style.top = NXSHA_INSET + "px";
     frame.style.transform = "scale(" + s + ")";
