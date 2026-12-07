@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.123</title>
+<title>Nova Player — v6.124</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -57,6 +57,16 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    resize/orientationchange/visualViewport resize; removed when the
    lane is left. Nxsha-only: every other embed keeps inset:0
    full-bleed, sandbox/lang=en/server order untouched.
+   v6.124 INSET (his phone verdict on the Nxsha screenshot: the frame
+   sat flush to both edges — the header must sit a little below the
+   server-icon row and the bottom bar a little above the bottom edge,
+   both clearly visible, by the same amount): the scaled box now
+   fills #vw minus NXSHA_INSET (14px) top and bottom instead of
+   edge-to-edge. The scale trick's bar-visibility property is
+   unchanged (layout width still 700px > 639) and the band stays
+   centered — only the box it fills shrinks. Nxsha-only: Vidly gets
+   NO inset and NO geometry change in v6.124 (landscape fallback
+   only, see applyLaneChrome).
    FULLSCREEN root cause (inspected, not guessed): the iframe ALREADY
    carried allowfullscreen + allow="autoplay; fullscreen;
    encrypted-media; picture-in-picture" (UNCHANGED — the
@@ -68,14 +78,28 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    fullscreen target fills the iframe viewport, i.e. the box itself
    — unobservable from outside and not fixable from outside.
    Fallback, NO new button: on the Nxsha lane only, #vw gets
-   .nxsha-fs and Nova's EXISTING #btnFs button (toggleFullscreen ->
+   .lane-fs and Nova's EXISTING #btnFs button (toggleFullscreen ->
    #vw.requestFullscreen, landscape lock on change) is the one
    control left visible in #botblock; it fullscreens the whole frame
-   container, box included. */
+   container, box included. v6.124: the fallback is extended to
+   vidrift/rift/vidly (same button, same lock; their own in-player
+   fullscreen is untouched), and #botblock is tap-transparent on
+   fallback lanes so the embed's own bottom bar receives taps in
+   landscape (see the .lane-fs note above #frm.nxsha-scale). */
 #frm.nxsha-scale{transform-origin:0 0}
-#vw.nxsha-fs #botblock > :not(#ctlRow){display:none !important}
-#vw.nxsha-fs #ctlRow > :not(#btnFs){display:none !important}
-#vw.nxsha-fs #ctlRow{justify-content:flex-end}
+/* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
+   (v6.121) to nxsha + vidrift + rift + vidly. Same mechanics: only
+   Nova's existing #btnFs stays visible in #botblock. AND #botblock
+   is tap-transparent on fallback lanes (pointer-events:none, #btnFs
+   keeps auto via .cbtn) so the embed's OWN bottom bar receives taps
+   in landscape — previously #botblock's z-index:30 bottom strip sat
+   over the embed's bottom bar and ate every tap there (portrait was
+   unaffected: the Nxsha band is centered, its bar above the strip). */
+#vw.lane-fs #botblock > :not(#ctlRow){display:none !important}
+#vw.lane-fs #ctlRow > :not(#btnFs){display:none !important}
+#vw.lane-fs #ctlRow{justify-content:flex-end}
+#vw.lane-fs #botblock{pointer-events:none}
+#vw.lane-fs #botblock #btnFs{pointer-events:auto}
 #vid{object-fit:contain}
 /* v6.78: tap shield — a transparent layer over the video surface (DOM
    order: above the video, below the embed frame, below every bar/overlay).
@@ -1173,7 +1197,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.123"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.124"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1411,7 +1435,7 @@ function scheduleLogoRetry(){
    the $ assignment) — its __logoBucketData fast path calls applyLogoBucket
    -> paintLogo -> $() synchronously, which threw before $ existed. */
 
-/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only) ============ */
+/* ============ servers — 13 (Vidstuck embed removed v6.9: looked identical to our own player; Rivestream added v6.104, TEST only; Vidrift added v6.106, TEST only; Vidout, Rift, Vidly added v6.108, TEST only; Vidout removed, NetOut added v6.109, TEST only; fake-switch fix v6.110, TEST only; fake-switch resume/toast root-cause fix v6.111, TEST only; verified probes + one decision for all native lanes v6.112, TEST only; embed gate + unreachable retry v6.113, TEST only; NetOut removed v6.114, TEST only; ThugTV/Citadel lane added v6.115, TEST only; ThugTV fragment-retry relaxation v6.116, TEST only; ThugTV Velvet lane added v6.117 and removed v6.118, TEST only; Nxsha embed lane added v6.119, TEST only; language switching for native HLS lanes + Nxsha top-align/fullscreen fallback added v6.121, TEST only; v6.123: deterministic audio reload + hls.js pinned 1.5.13 + PMT-menu/probe fixes + Nxsha scale geometry replacing top-align, TEST only; v6.124: Nxsha frame inset (14px top/bottom) + landscape fallback (.lane-fs) for vidrift/rift/vidly + Nxsha landscape bottom-tap fix, TEST only) ============ */
 var SERVERS = [
   { id: "arenahls", name: "Arenaflix", lane: "native", rw: "thugtv", ds: "Native stream" },
   { id: "bolt",     name: "Bolt",     lane: "native", rw: "vidbolt", ds: "Native stream" },
@@ -2740,12 +2764,22 @@ function stopAll(keepMedia){
 function applyLaneChrome(){
   var emb = !!isEmbedLane();
   $("vw").classList.toggle("embed", emb);
-  /* v6.121: Nxsha-only fullscreen fallback — .nxsha-fs leaves Nova's
+  /* v6.121: Nxsha-only fullscreen fallback — .lane-fs leaves Nova's
      existing #btnFs as the sole visible botblock control (see the
-     CSS note above #frm.nxsha-scale). Every other lane is untouched. */
-  $("vw").classList.toggle("nxsha-fs", emb && curServer === "nxsha");
+     CSS note above #frm.nxsha-scale). v6.124: extended to vidrift,
+     rift and vidly (his order — Vidrift "does not shift to
+     landscape"; Vidly gets ONLY this, no inset/geometry change, and
+     stays unsandboxed). Frame attributes already carry
+     allowfullscreen + allow="...fullscreen..." (line 927) for all
+     lanes, so no attribute change was needed — the fallback is the
+     fix. #botblock is tap-transparent on fallback lanes (see
+     .lane-fs CSS), which also fixes Nxsha's dead bottom buttons in
+     landscape: #botblock's bottom strip used to eat those taps. */
+  var FS_FALLBACK_LANES = ["nxsha", "vidrift", "rift", "vidly"];
+  var fsFallback = emb && FS_FALLBACK_LANES.indexOf(curServer) !== -1;
+  $("vw").classList.toggle("lane-fs", fsFallback);
   if (emb) {
-    $("botblock").classList.toggle("hidden", curServer !== "nxsha");
+    $("botblock").classList.toggle("hidden", !fsFallback);
     $("centerCtl").classList.add("hidden");
     $("btnBack").classList.add("hidden");
     $("btnCloudTop").classList.remove("hidden");
@@ -3751,8 +3785,13 @@ function playNative(streams){
    Nxsha's portrait:max-sm:hidden bar rule cannot fire (layout width
    700 > 639) while the frame visually fills #vw like every other
    embed. Sizing is JS (no fragile CSS calc): scale =
-   containerWidth/700, layout height = containerHeight/scale. */
+   containerWidth/700, layout height = containerHeight/scale.
+   v6.124: the scaled box fills #vw minus NXSHA_INSET top and bottom
+   (his screenshot verdict — header below the server-icon row, bottom
+   bar lifted by the same amount); layout height is computed from the
+   INSET height and the frame is offset down by the inset. */
 var NXSHA_LAYOUT_W = 700;
+var NXSHA_INSET = 14;
 function fitNxshaScale(){
   try {
     if (!frame.classList.contains("nxsha-scale")) return;
@@ -3760,7 +3799,8 @@ function fitNxshaScale(){
     if (!cw || !ch) return;
     var s = cw / NXSHA_LAYOUT_W;
     frame.style.width = NXSHA_LAYOUT_W + "px";
-    frame.style.height = (ch / s) + "px";
+    frame.style.height = ((ch - 2 * NXSHA_INSET) / s) + "px";
+    frame.style.top = NXSHA_INSET + "px";
     frame.style.transform = "scale(" + s + ")";
   } catch (e) {}
 }
@@ -3781,7 +3821,7 @@ function disarmNxshaScale(){
     window.removeEventListener("orientationchange", fitNxshaScale);
     if (window.visualViewport) window.visualViewport.removeEventListener("resize", fitNxshaScale);
   } catch (e) {}
-  frame.style.width = ""; frame.style.height = ""; frame.style.transform = "";
+  frame.style.width = ""; frame.style.height = ""; frame.style.transform = ""; frame.style.top = "";
 }
 function playEmbed(srv){
   chainActive = false; /* an embed is showing — the chain resolved; its watchdog re-arms it on failure */
