@@ -146,10 +146,11 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    servers too); panel re-anchored bottom-right above the control bar;
    Apex-style panel recipe + caption flags + subtitle search; ?server=
    test override for the initial lane. Animation rules untouched.
-   v6.130 (his verdict 18:14 PKT): ATTACHED panels — flush bottom sheets on
-   narrow/coarse screens, solid fill, no shadow/blur/scale on the five
-   panels; popover motion translateY-only. Headings, flags, search,
-   ?server= override and all lane logic untouched. */
+   v6.130 (his verdict 18:14 PKT): ONE attached sheet — servers, settings
+   and captions are in-place views inside the #settings drawer; the four
+   stacked overlays (srvPanel/setPop/audioSheet/subsSheet) never open.
+   Sheet: flush bottom sheet on narrow/coarse, solid, no shadow/blur.
+   Drawer open/close animation + durations untouched. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -742,9 +743,9 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 .popBk{position:absolute;inset:0;z-index:60;background:rgba(10,10,10,.5);opacity:0;transition:opacity .22s ease}
 .popBk.open{opacity:1}
 .popover{position:absolute;z-index:60;display:flex;flex-direction:column;gap:10px;border-radius:6.4px;
-  background:rgba(10,10,10,.97);
-  padding:4px;font-size:14px;line-height:20px;box-shadow:none;overflow:hidden;
-  opacity:0;transform:translateY(24px);transition:opacity .22s ease,transform .22s ease}
+  background:rgba(10,10,10,.8);backdrop-filter:blur(40px);-webkit-backdrop-filter:blur(40px);
+  padding:4px;font-size:14px;line-height:20px;box-shadow:0 25px 50px rgba(0,0,0,.5);overflow:hidden;
+  opacity:0;transform:translateY(8px) scale(.98);transition:opacity .22s ease,transform .22s ease}
 .popover.open{opacity:1;transform:none}
 #srvPanel{width:288px;right:12px;top:auto;bottom:150px;max-height:calc(100dvh - 230px)}
 @media (min-width:768px){#srvPanel{width:356px;right:24px;top:auto;bottom:210px}}
@@ -870,7 +871,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 .handle{width:100px;height:5px;border-radius:999px;background:rgba(255,255,255,.25);margin:8px auto 0;flex:none;cursor:grab}
 .drHead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;
   padding:12px 16px;background:var(--bg)}
-#settings .drHead{background:rgba(10,10,10,.55)}
+#settings .drHead{background:#0a0a0a}
 .drHead .bkbtn{display:flex;align-items:center;gap:2px;margin-left:-8px;color:var(--fg);flex:none}
 #setBack svg{stroke:currentColor;stroke-width:1.4px}
 .drHead .bkbtn svg{width:20px;height:20px}
@@ -1028,7 +1029,7 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
 .tgl.on{background:#e5e5e5}
 .tgl.on i{left:22px;background:#0a0a0a}
 /* servers sheet: Vidstuck w-72 size, slight blur, bolder headings */
-#srvPanel{background:rgba(10,10,10,.62);border:1px solid rgba(255,255,255,.1)}
+#srvPanel{background:rgba(10,10,10,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1)}
 #srvPanel .popHead{font-weight:600}
 #srvPanel .popHead svg{width:20px;height:20px}
 .srvsec{font-weight:700}
@@ -1040,8 +1041,8 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
    border, near-black 92% fill, 24px blur, deep soft shadow. NO animation
    rule is touched anywhere — Nova's own .22s popover / .3s drawer motion
    stays exactly as it was. */
-#srvPanel,#setPop,#audioSheet,#subsSheet{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.97);box-shadow:none}
-#settings{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.97);box-shadow:none}
+#srvPanel,#setPop,#audioSheet,#subsSheet{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 24px 80px rgba(0,0,0,.62)}
+#settings{border-radius:16px;border:1px solid rgba(255,255,255,.10);background:rgba(10,10,10,.97);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
 @media (orientation:portrait){#settings{border-radius:16px 16px 0 0}}
 /* Section headings: plain small-caps text + one subtle divider, no box. */
 #srvPanel .popHead,#audioSheet .popHead,#subsSheet .popHead,#setPop .popHead{border-bottom:1px solid rgba(255,255,255,.10)}
@@ -1059,25 +1060,21 @@ video::cue, video::-webkit-media-text-track-display{display:none !important}
   #srvPanel{padding-top:14px}
   #srvPanel::before{content:"";position:absolute;top:6px;left:50%;transform:translateX(-50%);width:2.25rem;height:.2rem;border-radius:999px;background:rgba(255,255,255,.2);pointer-events:none}
 }
-/* ===== v6.130: ATTACHED, not floating (his verdict 18:14 PKT) =====
-   v6.129 floated 150px above the bar with blur + deep shadow; sohaib:
-   Apex's boxes feel ATTACHED (chipke hue), like proper HTML. On narrow
-   screens / coarse pointers the five panels become flush bottom sheets:
-   full width, zero gap to the bottom edge, solid fill, no shadow, no
-   blur. Desktop keeps its anchors but loses the float too (recipe
-   above). Motion stays Nova's own durations; shape is translateY-only. */
-#settings .drHead{background:#0a0a0a}
+/* ===== v6.130: ONE attached sheet (his verdict 18:14 PKT) =====
+   Stacked overlays felt like pages on pages; Apex is one panel whose
+   views swap inside it. Views now swap in place inside #settings.
+   Narrow/coarse: the sheet is flush to the bottom edge — full width,
+   zero gap, solid fill, no shadow, no blur. Desktop keeps the
+   drawer's anchored geometry. View-in slide is .22s (Nova's popover
+   duration); drawer open/close motion is untouched. */
+@keyframes sheetViewIn{from{transform:translateX(24px);opacity:0}to{transform:translateX(0);opacity:1}}
+#setBody.sheetViewIn{animation:sheetViewIn .22s ease}
 @media (max-width:640px),(max-height:560px) and (pointer:coarse){
-  #srvPanel,#setPop,#audioSheet,#subsSheet{left:0;right:0;bottom:0;top:auto;width:100%;max-width:none;margin:0;
-    border-radius:16px 16px 0 0;border:1px solid rgba(255,255,255,.10);border-bottom:none;
-    background:#0a0a0a;box-shadow:none;
-    padding-bottom:max(8px,env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 8px)}
   #settings{left:0;right:0;bottom:0;top:auto;width:100%;max-width:none;margin:0;
     border-radius:16px 16px 0 0;border:1px solid rgba(255,255,255,.10);border-bottom:none;
-    background:#0a0a0a;box-shadow:none;
+    background:#0a0a0a;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
     padding-bottom:max(8px,env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 8px)}
   #settings .handle{display:block}
-  #srvPanel .popScroll,#setPop .popScroll,#audioSheet .popScroll,#subsSheet .popScroll{max-height:calc(100dvh - 140px)}
 }
 /* Caption flags (Apex-style 24x16) + subtitle search. */
 .subflag{flex:none;width:24px;height:16px;border-radius:3px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}
@@ -2171,7 +2168,6 @@ $("toastX").addEventListener("click", function(){ $("toast").classList.add("hidd
 /* ============ popovers + drawers: one open at a time; toggle; Escape/backdrop close ============ */
 var openPopId = null, openDrawerId = null;
 function closePops(){
-  var wasSetPop = (openPopId === "setPop");
   ["srvPanel", "audioSheet", "subsSheet", "setPop"].forEach(function(id){
     var el = $(id);
     el.classList.remove("open");
@@ -2181,8 +2177,6 @@ function closePops(){
   bk.classList.remove("open");
   setTimeout(function(){ if (!bk.classList.contains("open")) bk.classList.add("hidden"); }, 240);
   openPopId = null;
-  /* v6.18: closing the settings popup returns Settings to its main list. */
-  if (wasSetPop) { setView = "main"; openSec = null; renderSettings(); }
   hideTips();
   maybeRearmWatchdog();
   barsAfterSheets(); /* v6.37: native lanes stay hidden until a manual tap */
@@ -2209,7 +2203,6 @@ function closeAllSheets(){ closePops(); closeDrawers(); }
    connections. Re-render in place (view, open section and scroll kept) whenever
    new track/metadata state lands while the drawer is open. */
 function refreshSettingsIfOpen(){
-  if (openPopId === "setPop") { renderSettings(); return; }
   if (openDrawerId !== "settings") return;
   var sc = $("setBody").scrollTop;
   renderSettings();
@@ -2248,6 +2241,26 @@ function openDrawer(id){
   openDrawerId = id;
   clearTimeout(barTimer); barTimer = null; /* v6.23: no stale auto-hide re-showing bars behind the sheet */
   setBars(false, true); /* v6.23: bars hide behind an open sheet */
+}
+/* ============ v6.130: ONE attached sheet — every view lives in #settings ============
+   The four stacked overlays (srvPanel / setPop / audioSheet / subsSheet)
+   never open: all openers below route here. Views swap in place inside
+   the same open sheet (same footprint, drawer never closes/reopens);
+   Back from a sub-view returns to "main", from the top-level servers
+   view it closes. openDrawer() still owns the open/close animation. */
+function slideSheetView(){
+  var body = $("setBody");
+  if (!body) return;
+  body.classList.remove("sheetViewIn");
+  void body.offsetWidth;
+  body.classList.add("sheetViewIn");
+}
+function openSheet(view){
+  var already = (openDrawerId === "settings");
+  setView = view; openSec = null;
+  renderSettings();
+  if (already) { slideSheetView(); return; }
+  openDrawer("settings");
 }
 $("popBk").addEventListener("click", closePops);
 $("drawerBk").addEventListener("click", closeDrawers);
@@ -2362,7 +2375,7 @@ var lauTopActed = false;
 $("launcher").addEventListener("pointerdown", function(e){
   if (e.target.closest && e.target.closest("#lauTop")) {
     var b = e.target.closest("button");
-    if (b && b.id === "btnCloudL") { lauTopActed = true; setTimeout(function(){ lauTopActed = false; }, 350); renderSrvPanel(); openPop("srvPanel"); e.preventDefault(); return; }
+    if (b && b.id === "btnCloudL") { lauTopActed = true; setTimeout(function(){ lauTopActed = false; }, 350); openSheet("servers"); e.preventDefault(); return; }
     if (b && b.id === "btnBackL") { lauTopActed = true; setTimeout(function(){ lauTopActed = false; }, 350); exitToDetail(); e.preventDefault(); return; }
     return; /* any other #lauTop tap: interaction counts, but do not auto-open over the panel */
   }
@@ -2532,7 +2545,7 @@ var probeDone = 0, probeTotal = 0;
 })();
 
 $("btnBackL").addEventListener("click", function(){ if (lauTopActed) { lauTopActed = false; return; } exitToDetail(); });
-$("btnCloudL").addEventListener("click", function(){ if (lauTopActed) { lauTopActed = false; return; } renderSrvPanel(); openPop("srvPanel"); });
+$("btnCloudL").addEventListener("click", function(){ if (lauTopActed) { lauTopActed = false; return; } openSheet("servers"); });
 </script>
 <script>
 /* ============ server panel (popover) — DELEGATED clicks ============ */
@@ -2616,6 +2629,9 @@ function renderSrvPanel(){
   body.innerHTML = srvListsHtml();
   body.scrollTop = sc;
   var sc2 = $("srvCount"); if (sc2) sc2.textContent = SERVERS.length + " servers available";
+  /* v6.130: the live servers list now lives in the sheet — refresh it in
+     place (scroll kept, no view animation) when that view is open. */
+  if (openDrawerId === "settings" && setView === "servers") { var sb = $("setBody"); var sct = sb.scrollTop; renderSettings(); sb.scrollTop = sct; }
 }
 /* ONE delegated listener for the whole panel: re-renders can never orphan it. */
 $("srvPanelBody").addEventListener("click", function(e){
@@ -2624,7 +2640,7 @@ $("srvPanelBody").addEventListener("click", function(e){
   closePops();
   openPlayer(b.getAttribute("data-srv"), true);
 });
-$("btnCloudTop").addEventListener("click", function(){ renderSrvPanel(); openPop("srvPanel"); });
+$("btnCloudTop").addEventListener("click", function(){ openSheet("servers"); });
 
 /* ============ episodes drawer — DELEGATED clicks (Prev/Next root-cause fix) ============ */
 var curSeason = MEDIA_SEASON;
@@ -4128,7 +4144,7 @@ function failoverFrom(failedId, why){
   if (!next) {
     failoverToast = false; /* nothing plays — no actual-server toast may fire later */
     toast((why ? why + " — " : "") + "No server responded. Please choose a server.");
-    renderSrvPanel(); $("launcher").classList.remove("hidden"); openPop("srvPanel");
+    renderSrvPanel(); $("launcher").classList.remove("hidden"); openSheet("servers");
     return;
   }
   toast((why ? why + " — " : "") + "Trying " + serverName(next));
@@ -5178,8 +5194,8 @@ function syncCue(){
   $("cueBox").textContent = txt;
 }
 video.addEventListener("timeupdate", function(){ if (selectedSubIdx >= 0) syncCue(); });
-$("btnAudio").addEventListener("click", function(){ renderAudioSheet(); openPop("audioSheet"); });
-$("btnSubs").addEventListener("click", function(){ renderSubsSheet(); openPop("subsSheet"); });
+$("btnAudio").addEventListener("click", function(){ openSheet("audio"); });
+$("btnSubs").addEventListener("click", function(){ openSheet("subs"); });
 
 /* ============ settings drawer: accordion + sub-views, DELEGATED ============ */
 var setView = "main", openSec = null;
@@ -5239,7 +5255,7 @@ function currentAudioLabel(){
   if (i < 0 || !list[i]) return "";
   return list[i].label || ("Audio " + (i + 1));
 }
-var SET_TITLES = { main: "Player Settings", servers: "Server", quality: "Video Quality", audio: "Audio", subs: "Subtitles", aspect: "Aspect Ratio", speed: "Playback Speed" };
+var SET_TITLES = { main: "Player Settings", servers: "Servers", quality: "Video Quality", audio: "Audio", subs: "Subtitles", aspect: "Aspect Ratio", speed: "Playback Speed" };
 var SET_SEC_TITLES = { source: "Servers", media: "Media", playback: "Playback" };
 /* v6.18: mobile-landscape short viewports — settings sub-pages open as a popup like the other panels. */
 function isLandShort(){ try { return window.matchMedia("(orientation:landscape) and (max-height:500px)").matches; } catch(e){ return false; } }
@@ -5278,6 +5294,7 @@ function sectionBodies(){
   return { source: srcBody, media: mediaBody, playback: playBody, srcPrev: srcPrev, mediaPrev: mediaPrev, playPrev: playPrev };
 }
 function buildSettingsHtml(forPop){
+  if (setView === "servers") return srvListsHtml();
   if (setView === "main") {
     var b = sectionBodies();
     if (forPop) return openSec ? b[openSec] : "";
@@ -5333,26 +5350,15 @@ function buildSettingsHtml(forPop){
 function renderSettings(){
   var body = $("setBody");
   $("setTitle").textContent = SET_TITLES[setView] || "Settings";
-  $("setSub").textContent = setView === "main" ? "Customize your playback experience." : "";
+  $("setSub").textContent = setView === "main" ? "Customize your playback experience." : (setView === "servers" ? SERVERS.length + " servers available" : "");
   $("setBack").classList.toggle("hidden", setView === "main");
   body.innerHTML = buildSettingsHtml(false);
   /* v6.6: highlight the active option row in sub-views. */
   markSel(body);
   /* v6.7: one open section at a time — hide the rest, no mixing. */
   body.classList.toggle("sub", !!openSec);
-  /* v6.18: while the landscape settings popup is open, mirror the drawer state into it. */
-  if (openPopId === "setPop" && isLandShort()) { var pb = $("setPopBody"); if (pb) { pb.innerHTML = buildSettingsHtml(true); markSel(pb); } }
 }
-function setPopTitle(){ return setView !== "main" ? (SET_TITLES[setView] || "Settings") : (SET_SEC_TITLES[openSec] || "Settings"); }
-function openSetPop(){
-  $("setPopTitle").textContent = setPopTitle();
-  var pb = $("setPopBody"); pb.innerHTML = buildSettingsHtml(true); markSel(pb);
-  /* v6.25: openPop TOGGLES — calling it while setPop is already open CLOSES
-     the popup (the landscape bug: tapping Quality/Audio inside the open
-     category popup closed the whole settings page). Refresh in place. */
-  if (openPopId === "setPop") { clearTimeout(barTimer); barTimer = null; setBars(false, true); return; }
-  openPop("setPop");
-}
+/* v6.130: setPop route deleted — sub-views switch in place inside the one sheet. */
 /* ONE delegated listener for the settings body + the landscape popup body (v6.18). */
 function onSettingsClick(e){
   var srv = e.target.closest("[data-srv]");
@@ -5360,7 +5366,7 @@ function onSettingsClick(e){
   var ab = e.target.closest("[data-acc-back]");
   if (ab) { openSec = null; renderSettings(); return; }
   var ah = e.target.closest("[data-acc-head]");
-  if (ah) { var key = ah.getAttribute("data-acc-head"); if (!isLandShort() && openSec === key) { openSec = null; setView = "main"; } else { openSec = key; } renderSettings(); if (isLandShort()) { openSetPop(); } else { var h = document.querySelector('[data-acc-head="' + key + '"]'); if (h) h.scrollIntoView({block:"nearest"}); } return; }
+  if (ah) { var key = ah.getAttribute("data-acc-head"); if (openSec === key) { openSec = null; setView = "main"; } else { openSec = key; } renderSettings(); var h = document.querySelector('[data-acc-head="' + key + '"]'); if (h) h.scrollIntoView({block:"nearest"}); return; }
   var qm = e.target.closest("[data-qm]");
   if (qm) { selectMp4Quality(qm.getAttribute("data-qm")); renderSettings(); return; }
   var q = e.target.closest("[data-q]");
@@ -5382,7 +5388,7 @@ function onSettingsClick(e){
   if (act) {
     var a = act.getAttribute("data-act");
     if (a === "close") { closeDrawers(); }
-    else if (a === "servers") { closeDrawers(); renderSrvPanel(); openPop("srvPanel"); } else if (a === "quality" || a === "subs" || a === "audio" || a === "aspect" || a === "speed") { setView = a; renderSettings(); if (isLandShort()) openSetPop(); }
+    else if (a === "servers") { openSheet("servers"); } else if (a === "quality" || a === "subs" || a === "audio" || a === "aspect" || a === "speed") { setView = a; renderSettings(); slideSheetView(); }
     else if (a === "autonext") { setAutoNext = !setAutoNext; renderSettings(); }
     else if (a === "doubletap") { setDoubleTap = !setDoubleTap; renderSettings(); }
     else if (a === "pip") {
@@ -5393,13 +5399,12 @@ function onSettingsClick(e){
   }
 }
 $("setBody").addEventListener("click", onSettingsClick);
-$("setPopBody").addEventListener("click", onSettingsClick);
 bindSubSearch($("setBody"));
-bindSubSearch($("setPopBody"));
-$("setBack").addEventListener("click", function(){ setView = "main"; renderSettings(); });
-$("btnSet").addEventListener("click", function(){ setView = "main"; openSec = null; renderSettings(); openDrawer("settings"); });
+/* v6.130: Back from a sub-view returns to the sheet home; from the
+   top-level servers view it closes the sheet. */
+$("setBack").addEventListener("click", function(){ if (setView === "servers") { closeDrawers(); return; } setView = "main"; renderSettings(); slideSheetView(); });
+$("btnSet").addEventListener("click", function(){ openSheet("main"); });
 $("btnCloseSet").addEventListener("click", closeDrawers); $("btnCloseSetFoot").addEventListener("click", closeDrawers);
-$("setPopBack").addEventListener("click", function(){ closePops(); openDrawer("settings"); });
 
 /* ============ deep link: ?play=1 auto-opens best server ============ */
 if (MEDIA_PLAY) {
