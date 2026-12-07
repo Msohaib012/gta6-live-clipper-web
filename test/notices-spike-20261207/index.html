@@ -56,6 +56,7 @@
      Green alert surface (site lime): high-visibility, dark text. */
   #preview{position:absolute;top:calc(100% + 8px);right:0;width:300px;max-width:82vw;background:var(--lime);color:#06130a;border:1px solid rgba(6,19,10,.25);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);padding:12px 34px 12px 12px;display:none;z-index:120;text-align:left;backdrop-filter:none;-webkit-backdrop-filter:none;opacity:1}
   #preview.show{display:block}
+  #previewTime{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(6,19,10,.65);margin-bottom:5px}
   #previewTitle{font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px}
   #previewMsg{font-size:13px;line-height:1.45;color:#123a1c;white-space:pre-wrap;word-break:break-word}
   #previewX{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:transparent;color:#06130a;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;transition:background .15s}
@@ -116,6 +117,7 @@
         <button id="bellBtn" class="icon-btn" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="bellDot"></span></button>
         <div id="preview" role="status">
           <button id="previewX" aria-label="Dismiss"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          <div id="previewTime"></div>
           <div id="previewTitle"></div>
           <div id="previewMsg"></div>
         </div>
@@ -177,6 +179,7 @@
   var bellBtn = document.getElementById('bellBtn');
   var bellDot = document.getElementById('bellDot');
   var preview = document.getElementById('preview');
+  var previewTime = document.getElementById('previewTime');
   var previewTitle = document.getElementById('previewTitle');
   var previewMsg = document.getElementById('previewMsg');
   var historyEl = document.getElementById('history');
@@ -229,11 +232,13 @@
     // The history popup is NEVER opened from here.
     var seen = loadLS(LS_SEEN), dism = loadLS(LS_DISM);
     var list = fresh(notices);
-    if (!list.length) { preview.classList.remove('show'); return; }
+    if (!list.length) { previewTime.textContent = ''; preview.classList.remove('show'); return; }
     var latest = list[0];
     if (seen.indexOf(latest.id) !== -1 || dism.indexOf(latest.id) !== -1) {
+      previewTime.textContent = '';
       preview.classList.remove('show');
     } else {
+      previewTime.textContent = relTime(latest.ts);
       previewTitle.textContent = latest.title;
       previewMsg.textContent = latest.message;
       preview.classList.add('show');
@@ -253,6 +258,13 @@
     }).join('');
   }
   function renderAll(){ renderBell(); renderPreview(); if (popupOpen) renderHistory(); renderState(); }
+  function tickTimes(){
+    // Recompute every visible relative label from its stored timestamp —
+    // no network call: "1 minute ago" becomes "2 minutes ago" on its own,
+    // even if a poll fetch fails or the tab was backgrounded.
+    renderPreview();
+    if (popupOpen) renderHistory();
+  }
   function openHistory(){
     popupOpen = true;
     renderHistory();
@@ -377,7 +389,7 @@
   log('Spike loaded. Backend: ' + API + ' (Worker + KV, scratch, demo password demo123).');
   log('Rules: preview auto-shows once per notice; X on the preview clears the dot too; history popup opens ONLY on bell click; 30-day retention (server + client).');
   fetchNotices();
-  setInterval(fetchNotices, 15000);
+  setInterval(function(){ fetchNotices(); tickTimes(); }, 15000);
   document.addEventListener('visibilitychange', function(){
     if (!document.hidden) fetchNotices();
   });
