@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.136</title>
+<title>Nova Player — v6.137</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -170,7 +170,8 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    and chunk-meta logo resolves, cleared on img error. Preconnect added for
    jsdelivr (raw/tmdb already preconnected) + dns-prefetch fallbacks. Probe
    untouched: lane checks already run concurrently with priority-ordered
-   selection; the Checking/Connecting dwell is his ordered v6.57 animation.
+   selection; the Checking/Connecting dwell was his ordered v6.57 animation
+   (superseded by v6.137 — see below).
    Logo/title behavior unchanged. Nothing else changed.
    v6.136 (Vidstack mechanism, his correction 21:11 PKT — quality alone does
    not make the logo instant): upfront logo inputs read at parse time, before
@@ -178,7 +179,13 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    only, then w300-capped) or sessionStorage af-logo:{type}:{tmdb} written
    by the opener page. Resolved logos are also written to sessionStorage.
    Fallback order: upfront param/storage > localStorage cache > bucket race
-   > chunk meta. No behavior/visual/probe changes. Nothing else changed. */
+   > chunk meta. No behavior/visual/probe changes. Nothing else changed.
+   v6.137 (his order 21:10 PKT, "1 sec tak lao" — SUPERSEDES v6.57): the
+   launcher no longer waits for the full cosmetic Checking/Connecting
+   sequence (~4.2s) before Ready/auto-open; it opens as soon as the first
+   usable server is certain (probes unchanged, concurrent, priority order).
+   Ready delay 650ms -> 150ms. The checking status text keeps cycling
+   while the launcher is visible. Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1357,7 +1364,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.136"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.137"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2476,11 +2483,16 @@ var probeDone = 0, probeTotal = 0;
     return -1;
   }
   function maybeFinish(){
-    /* v6.57 (his order): the launcher animation STAYS — Ready waits for
-       BOTH the probes AND the full Checking/Connecting sequence
-       (seqDone), as the probe header always said. v6.53's cosmetic
-       shortcut is reverted. v6.58 restores auto-open AT Ready. */
-    if (finished || !probesDone || !seqDone) return;
+    /* v6.137 (his order 2026-12-07 ~21:10 PKT, "1 sec tak lao" — SUPERSEDES
+       v6.57): Ready NO LONGER waits for the full cosmetic Checking/
+       Connecting sequence (12 steps x 350ms ~= 4.2s of pure display time).
+       The probes are the real check and already run concurrently; as soon
+       as the first usable server is certain, finishProbe runs and the
+       player opens. The status sequence keeps cycling while the launcher
+       is visible and is cleared by finishProbe — only the artificial
+       wait is gone. Probe authenticity, priority order, the 14s cap,
+       late adoption, and the tap-to-open-at-once gate are all unchanged. */
+    if (finished || !probesDone) return;
     finishProbe();
   }
   rwServers.forEach(function(srv){
@@ -2535,7 +2547,7 @@ var probeDone = 0, probeTotal = 0;
     if (bestIdx < 0) { setStatus("Checking servers..."); if (!curServer) setSrcLine("SERVER", 0); lauReadyIdx = -1; }
     else { setStatus("Ready"); if (!curServer) setSrcLine(SERVERS[bestIdx].name, bestIdx); lauReadyIdx = bestIdx; }
     renderSrvPanel();
-    setTimeout(function(){ autoOpenFromLauncher(); }, 650); /* v6.58: auto-open at Ready (animation kept); a tap during probing still opens at once via the gate */
+    setTimeout(function(){ autoOpenFromLauncher(); }, 150); /* v6.137: Ready beat shortened 650ms -> 150ms (his 1-sec order); a tap during probing still opens at once via the gate */
   }
   /* v6.52: late adoption — finishProbe may end with no pick while natives
      are still checking. When a late probe lands usable (or every probe has
