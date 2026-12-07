@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anime/Korean browser spike — 2026-12-07 (NOT live)</title>
+<style>
+  body{background:#0b0b10;color:#eee;font-family:system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:19px;margin:0 0 4px} h2{font-size:16px;margin:26px 0 6px}
+  p.note{color:#aaa;font-size:13px;margin:0 0 10px;line-height:1.5}
+  p.warn{color:#fca5a5;font-size:13px;line-height:1.5}
+  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;margin:0 8px 8px 0;cursor:pointer}
+  button:disabled{opacity:.5}
+  pre{background:#111827;border:1px solid #374151;border-radius:8px;padding:10px;font-size:13px;white-space:pre-wrap;word-break:break-all;min-height:60px}
+  .frame{position:relative;width:100%;max-width:960px;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;margin-top:8px}
+  .frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  video{width:100%;max-width:960px;background:#000;border-radius:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Anime / Korean browser spike — 2026-12-07 (TEST ONLY, not live, no player wiring)</h1>
+<p class="note">Every fetch on this page runs client-side in the visitor's browser. Nothing is pre-fetched from a server. Signed media URLs are NEVER printed in the logs (host + path head only, no query). Record for each check: correct title on screen, picture yes/no, timer progress, subtitles yes/no, any ad/popunder.</p>
+<p class="warn">SEASON WARNING (KissKH): episode objects carry NO season field. Squid Game's API list says 10 episodes (S1 has 9) and Dr. Romantic's says 16 (52 episodes over 3 seasons). Season must be settled by the playback identity check — do not trust episode N from the list alone. Resolve id 9731 is UNVERIFIED: do not label it Dr. Romantic unless the resolve response itself says so. Sub-only; no dub is claimed anywhere on this page.</p>
+
+<h2>1) AniList search + AniZip verify (generic mapping, runtime search step)</h2>
+<p class="note">Searches AniList GraphQL by title, then verifies the candidate with AniZip. A candidate is accepted ONLY if AniZip <code>mappings.themoviedb_id</code> equals the expected TMDB id (as a string) AND the type matches. MAL id is never used as the watch id — Your Name: MAL 32281 vs AniList 21519.</p>
+<div>
+  <button onclick="runSearch('Attack on Titan',1429,'TV')">Attack on Titan (TMDB 1429, TV)</button>
+  <button onclick="runSearch('Spirited Away',129,'MOVIE')">Spirited Away (TMDB 129, MOVIE)</button>
+  <button onclick="runSearch('Your Name',372058,'MOVIE')">Your Name (TMDB 372058, MOVIE)</button>
+  <button onclick="runAllSearches()">Run all three</button>
+  <button onclick="clearLog('log1')">Clear log</button>
+</div>
+<pre id="log1">Log 1 — AniList/AniZip results appear here.</pre>
+
+<h2>2) gojolive host embeds (one title at a time — nothing auto-loads)</h2>
+<p class="note">Watch pages are keyed by AniList id. Beta was the Dec 6 proven host for Madoka (0:58, English subs); Vid was down on recheck — re-prove per title. First host click on gojolive's own page may open an ad/popunder tab — record it if it happens. The check is: correct title, picture, progressing time, subtitles.</p>
+<div>
+  <button onclick="loadGojolive(16498,'beta','Attack on Titan')">AoT — beta</button>
+  <button onclick="loadGojolive(16498,'vid','Attack on Titan')">AoT — vid</button>
+  <button onclick="loadGojolive(199,'beta','Spirited Away')">Spirited Away — beta</button>
+  <button onclick="loadGojolive(199,'vid','Spirited Away')">Spirited Away — vid</button>
+  <button onclick="loadGojolive(21519,'beta','Your Name')">Your Name — beta</button>
+  <button onclick="loadGojolive(21519,'vid','Your Name')">Your Name — vid</button>
+</div>
+<pre id="log2">Log 2 — gojolive loads appear here. No iframe loads until a button above is pressed.</pre>
+<div class="frame"><iframe id="gojoframe" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+
+<h2>3) KissKH in-browser resolve + play (sub-only)</h2>
+<p class="note">Episodes are fetched in this browser, then the chosen episode is resolved in this browser at play time. The resolved media URL is IP-bound + time-bound — a server pre-fetch would be dead for everyone else, so it is never fetched from a server and never printed here. Record: which season the played episode actually is (title/dialogue on screen), picture, timer progress, English subtitles.</p>
+<div>
+  <button onclick="playKissKH(68398,1,'Dr. Romantic')">Dr. Romantic — episode 1</button>
+  <button onclick="playKissKH(93405,1,'Squid Game')">Squid Game — episode 1</button>
+  <button onclick="playKissKH(93405,10,'Squid Game')">Squid Game — episode 10 (count check)</button>
+  <button onclick="identify9731()">Identify 9731 only (no playback)</button>
+  <button onclick="clearLog('log3')">Clear log</button>
+</div>
+<pre id="log3">Log 3 — KissKH results appear here.</pre>
+<video id="krvideo" controls playsinline crossorigin="anonymous"></video>
+<p class="note" id="krstatus"></p>
+
+<script>
+function ts(){ var d=new Date(); return '['+d.toTimeString().slice(0,8)+'] '; }
+function log(id,msg){ var el=document.getElementById(id); el.textContent+=ts()+msg+'\n'; }
+function clearLog(id){ document.getElementById(id).textContent=''; }
+function safeUrl(u){
+  if(!u) return '(none)';
+  try{ var x=new URL(u); var p=x.pathname||'/'; if(p.length>60) p=p.slice(0,60)+'…';
+    return x.host+p+' (query hidden, len '+String(u).length+')'; }
+  catch(e){ return '(unparseable, len '+String(u).length+')'; }
+}
+function errText(e){ return (e && e.message) ? e.message : String(e); }
+
+/* ---------- Section 1: AniList search + AniZip verify ---------- */
+var ANILIST_QUERY='query ($search: String) { Page(perPage: 5) { media(search: $search, type: ANIME) { id idMal title { romaji english } format startDate { year } } } }';
+function fmtMedia(m){
+  var t=(m.title&&(m.title.romaji||m.title.english))||'(no title)';
+  var y=(m.startDate&&m.startDate.year)||'?';
+  return 'id='+m.id+' idMal='+m.idMal+' "'+t+'" format='+m.format+' year='+y;
+}
+async function runSearch(title,tmdbId,expectedType){
+  log('log1','SEARCH "'+title+'" (expected TMDB '+tmdbId+', '+expectedType+')');
+  var media=[];
+  try{
+    var r=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({query:ANILIST_QUERY,variables:{search:title}})});
+    var body=await r.text();
+    log('log1','  AniList HTTP '+r.status+', body '+body.length+' bytes');
+    if(!r.ok){ log('log1','  FAILED: '+body.slice(0,200)); return; }
+    var data=JSON.parse(body);
+    media=((data.data&&data.data.Page&&data.data.Page.media)||[]);
+    if(!media.length){ log('log1','  FAILED: no results'); return; }
+    for(var i=0;i<media.length;i++) log('log1','  result '+(i+1)+': '+fmtMedia(media[i]));
+  }catch(e){ log('log1','  FAILED fetch: '+errText(e)); return; }
+  /* Candidate: prefer an entry whose title matches, else first result. Verify EVERY listed candidate that could match? Keep it deterministic: verify the first result, plus any result whose romaji/english contains the search words. */
+  var cands=[media[0]];
+  var want=title.toLowerCase();
+  for(var j=1;j<media.length;j++){
+    var tt=((media[j].title&&(media[j].title.romaji||''))+' '+((media[j].title&&(media[j].title.english||'')))).toLowerCase();
+    if(tt.indexOf(want)!==-1 || want.indexOf(tt.split(' ')[0])!==-1) cands.push(media[j]);
+  }
+  for(var k=0;k<cands.length;k++){
+    var c=cands[k];
+    try{
+      var r2=await fetch('https://api.ani.zip/mappings?anilist_id='+c.id,{headers:{'Accept':'application/json'}});
+      var b2=await r2.text();
+      log('log1','  AniZip anilist_id='+c.id+' HTTP '+r2.status+', body '+b2.length+' bytes');
+      if(!r2.ok){ log('log1','  FAILED: '+b2.slice(0,200)); continue; }
+      var d2=JSON.parse(b2);
+      var m2=d2.mappings||{};
+      var okTmdb=String(m2.themoviedb_id)===String(tmdbId);
+      var okType=(m2.type||'')===expectedType;
+      log('log1','  AniZip: themoviedb_id='+m2.themoviedb_id+' type='+m2.type+' anilist_id='+m2.anilist_id+' mal_id='+m2.mal_id+' -> MATCH='+(okTmdb&&okType?'YES':'NO')+' (tmdb '+(okTmdb?'yes':'NO')+', type '+(okType?'yes':'NO')+')');
+      if(okTmdb&&okType){ log('log1','  VERDICT for "'+title+'": generic lookup WORKS via AniList id '+c.id); return; }
+    }catch(e2){ log('log1','  FAILED AniZip: '+errText(e2)); }
+  }
+  log('log1','  VERDICT for "'+title+'": NO verified match in checked candidates.');
+}
+async function runAllSearches(){
+  await runSearch('Attack on Titan',1429,'TV');
+  await runSearch('Spirited Away',129,'MOVIE');
+  await runSearch('Your Name',372058,'MOVIE');
+}
+
+/* ---------- Section 2: gojolive embeds ---------- */
+function loadGojolive(anilistId,host,label){
+  var url='https://gojolive.site/anime/watch?id='+anilistId+'&host='+host+'&epid=&ep=1&type=sub';
+  log('log2','LOAD '+label+' anilist_id='+anilistId+' host='+host+' -> '+url);
+  log('log2','  Record: correct title? picture? timer progress? subtitles? ad/popunder?');
+  document.getElementById('gojoframe').src=url;
+}
+
+/* ---------- Section 3: KissKH ---------- */
+function pickSub(subs){
+  if(!subs||!subs.length) return null;
+  for(var i=0;i<subs.length;i++){
+    var s=subs[i];
+    var label=String((s.label||s.lang||s.language||s.name||'')).toLowerCase();
+    if(label.indexOf('english')!==-1||label==='en'||label.indexOf('eng')!==-1) return s;
+  }
+  return subs[0];
+}
+function subUrlOf(s){ return s.file||s.src||s.url||''; }
+function summarizeResolve(data){
+  /* Log keys + scalar identifying fields only. URL-valued fields: host/path head only, never full. */
+  var keys=Object.keys(data||{});
+  log('log3','  resolve keys: '+keys.join(', '));
+  var show=['title','drama','name','drama_title','episode','episode_number','season','season_number','sub','dub','language','type'];
+  for(var i=0;i<show.length;i++){
+    if(data[show[i]]!==undefined && typeof data[show[i]]!=='object') log('log3','  '+show[i]+': '+String(data[show[i]]).slice(0,120));
+  }
+  var file=data.file||data.url||data.stream||'';
+  log('log3','  media field present: '+(file?'yes':'NO')+' -> '+safeUrl(file));
+  var subs=data.subtitles||data.subs||data.tracks||[];
+  log('log3','  subtitles: '+(subs.length||0)+' track(s)');
+  for(var j=0;j<subs.length;j++){
+    log('log3','    sub '+(j+1)+': label='+(subs[j].label||subs[j].lang||subs[j].language||subs[j].name||'?')+' -> '+safeUrl(subUrlOf(subs[j])));
+  }
+}
+async function fetchJson(url,logId){
+  var r=await fetch(url,{headers:{'Accept':'application/json'}});
+  var t=await r.text();
+  if(!r.ok) throw new Error('HTTP '+r.status+': '+t.slice(0,200));
+  return JSON.parse(t);
+}
+async function playKissKH(tmdbId,epNum,label){
+  var st=document.getElementById('krstatus');
+  log('log3','KissKH '+label+' TMDB '+tmdbId+' episode '+epNum);
+  log('log3','  WARNING: episodes carry no season field. Identify the season from what plays, do not assume it.');
+  try{
+    var eps=await fetchJson('https://kisskh.asianc.sr/api/drama/'+tmdbId+'/episodes','log3');
+    log('log3','  episodes: title="'+(eps.title||'?')+'" kisskh_id='+eps.kisskh_id+' total_episodes='+eps.total_episodes+' list='+(eps.episodes?eps.episodes.length:0));
+    var ep=null;
+    for(var i=0;i<(eps.episodes||[]).length;i++) if(Number(eps.episodes[i].episode_number)===Number(epNum)) ep=eps.episodes[i];
+    if(!ep){ log('log3','  FAILED: episode '+epNum+' not in list'); return; }
+    log('log3','  episode_id='+ep.episode_id+' sub='+ep.sub+' resolve_url='+safeUrl(ep.resolve_url||('https://kisskh.asianc.sr/api/resolve/'+ep.episode_id)));
+    var data=await fetchJson(ep.resolve_url||('https://kisskh.asianc.sr/api/resolve/'+ep.episode_id),'log3');
+    summarizeResolve(data);
+    var file=data.file||data.url||data.stream||'';
+    if(!file){ log('log3','  FAILED: no media field in resolve response'); return; }
+    var v=document.getElementById('krvideo');
+    var old=v.querySelector('track'); if(old) old.remove();
+    var sub=pickSub(data.subtitles||data.subs||data.tracks||[]);
+    if(sub&&subUrlOf(sub)){
+      var tr=document.createElement('track');
+      tr.kind='subtitles'; tr.label='English'; tr.srclang='en'; tr.src=subUrlOf(sub); tr.default=true;
+      v.appendChild(tr);
+      log('log3','  English subtitle track attached (host only: '+safeUrl(subUrlOf(sub))+')');
+    } else {
+      log('log3','  No English subtitle track found in resolve response.');
+    }
+    v.src=file;
+    st.textContent='Loaded '+label+' episode '+epNum+' — press play, then record: season identity from the picture/dialogue, picture, timer progress, subtitles.';
+    v.play().catch(function(e){ st.textContent+=' (tap play: '+errText(e)+')'; });
+  }catch(e){ log('log3','  FAILED: '+errText(e)); }
+}
+async function identify9731(){
+  log('log3','IDENTIFY resolve id 9731 ONLY (no playback, no labelling unless the response says so)');
+  try{
+    var data=await fetchJson('https://kisskh.asianc.sr/api/resolve/9731','log3');
+    summarizeResolve(data);
+    log('log3','  Verdict: 9731 belongs to whatever title the fields above state. If no title field is present, it is UNIDENTIFIED — do not call it Dr. Romantic.');
+  }catch(e){ log('log3','  FAILED: '+errText(e)); }
+}
+</script>
+</body>
+</html>
