@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.137</title>
+<title>Nova Player — v6.138</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -185,7 +185,20 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    sequence (~4.2s) before Ready/auto-open; it opens as soon as the first
    usable server is certain (probes unchanged, concurrent, priority order).
    Ready delay 650ms -> 150ms. The checking status text keeps cycling
-   while the launcher is visible. Nothing else changed. */
+   while the launcher is visible. Nothing else changed.
+   v6.138 (his orders 2026-12-08: stable language list + recheck-before-
+   dead): (1) Revive: all four backends are verified and their stream
+   lists UNIONED (dedupe by URL) instead of first-verified-wins, so the
+   Audio menu no longer depends on which backend answered fastest;
+   upstream language rotation is absorbed. (2) Prime/Castle: both race
+   legs (direct + proxy) are gathered and unioned; a leg that never
+   answered plus an empty leg is unreachable (retry-eligible), not
+   dead. (3) Every native probe gets ONE fresh dead-recheck
+   (nocache-busted for the list APIs) before a resolved-dead answer
+   is trusted — a slow-net skip is fixed by rechecking the same lane.
+   (4) The PMT probe retries once on failure before giving up.
+   (5) HTTP 5xx and mid-manifest read failures are "unanswered"
+   (retry-eligible), never "dead". Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1364,7 +1377,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.137"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.138"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1738,7 +1751,7 @@ function arenaHlsText(urls){
            network). An "http NNN" or "no url" error = the server answered
            and there is genuinely no stream at this URL. */
         var msg = String((err && err.message) || err || "");
-        var unanswered = (err && err.name === "AbortError") || (err instanceof TypeError) || msg.indexOf("Failed to fetch") === 0;
+        var unanswered = (err && err.name === "AbortError") || (err instanceof TypeError) || msg.indexOf("Failed to fetch") === 0 || /^http 5/.test(msg); /* v6.138: HTTP 5xx from a leg is the intermediate failing, not "no stream" */
         onFail(unanswered);
       });
     });
@@ -1824,13 +1837,15 @@ function verifyOneStream(st, ms){
     if (!isM3u8) opts.headers = { "Range": "bytes=0-2047" };
     fetch(url, opts).then(function(r){
       if (done) return;
-      if (!r.ok) { settle("dead"); return; }
+      /* v6.138: an HTTP 5xx is the proxy/CDN failing, not the title
+         being absent — it is unanswered (retry-eligible), never dead. */
+      if (!r.ok) { settle(r.status >= 500 ? "unanswered" : "dead"); return; }
       if (isM3u8) {
         r.text().then(function(t){
           if (done) return;
           t = String(t || "").replace(/^\uFEFF/, "").trim();
           settle(t.indexOf("#EXTM3U") === 0 ? "ok" : "dead");
-        }).catch(function(err){ settle(_isAbortErr(err) ? "unanswered" : "dead"); });
+        }).catch(function(){ settle("unanswered"); }); /* v6.138: a mid-transfer read failure is a network failure, not a dead stream */
         return;
       }
       if (r.body && typeof r.body.getReader === "function") {
@@ -1892,6 +1907,13 @@ function fetchJsonAbort(url, ms, ctl){
     }).catch(function(){ settle({ answered: false, data: null }); });
   });
 }
+/* v6.138: GATHER-AND-UNION (was first-answer-wins). Both legs run to
+   their deadline; every leg that answered with streams contributes
+   its list, deduped by URL — upstream language sets rotate per
+   request, so the first answer alone is a random subset. A leg that
+   never answered plus an empty leg is UNREACHABLE (a timeout is not
+   an answer), never resolved-dead; only all-legs-answered-empty is
+   dead. */
 function raceJsonAnswers(url, proxyUrl, ms){
   var ctls = [];
   function mk(u){
@@ -1900,22 +1922,46 @@ function raceJsonAnswers(url, proxyUrl, ms){
     return fetchJsonAbort(u, ms, c);
   }
   var ps = [mk(url), mk(proxyUrl)];
+  function legStreams(d){
+    if (!d) return [];
+    if (d.streams && d.streams.length) return d.streams;
+    if (Array.isArray(d)) return d;
+    if (d.url) return [{ url: d.url, name: d.name || "", quality: d.quality || "", format: d.format || "", subtitles: d.subtitles || d.subs || [] }];
+    return [];
+  }
   return new Promise(function(resolve){
-    var done = false, settled = 0, firstEmpty = null;
+    var results = [], settled = 0;
     function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
-    function finish(v){ if (done) return; done = true; abortAll(); resolve(v); }
-    ps.forEach(function(p){
+    ps.forEach(function(p, i){
       p.then(function(res){
-        if (done) return;
-        settled++;
-        var has = false;
-        if (res.answered && res.data) {
-          var d = res.data;
-          has = (d.streams && d.streams.length > 0) || !!d.url || (Array.isArray(d) && d.length > 0);
+        results[i] = res; settled++;
+        if (settled < ps.length) return;
+        abortAll();
+        var union = [], seenU = {}, firstData = null, firstEmpty = null, anyUnanswered = false, j, k, st;
+        for (j = 0; j < results.length; j++) {
+          var r = results[j] || { answered: false, data: null };
+          if (!r.answered) { anyUnanswered = true; continue; }
+          if (r.data && !firstEmpty) firstEmpty = r;
+          var ls = legStreams(r.data);
+          if (ls.length && !firstData) firstData = r.data;
+          for (k = 0; k < ls.length; k++) { st = ls[k]; if (st && st.url && !seenU[st.url]) { seenU[st.url] = true; union.push(st); } }
         }
-        if (has) { finish(res); return; }
-        if (res.answered && res.data && !firstEmpty) firstEmpty = res;
-        if (settled >= ps.length) finish(firstEmpty || { answered: false, data: null });
+        if (union.length) {
+          var merged;
+          if (Array.isArray(firstData)) merged = union;
+          else {
+            merged = {};
+            for (var f in firstData) if (Object.prototype.hasOwnProperty.call(firstData, f)) merged[f] = firstData[f];
+            merged.streams = union;
+            if (!merged.subtitles && !merged.subs) {
+              for (j = 0; j < results.length; j++) { var dd = results[j] && results[j].data; if (dd && (dd.subtitles || dd.subs)) { merged.subtitles = dd.subtitles || dd.subs; break; } }
+            }
+          }
+          resolve({ answered: true, data: merged });
+          return;
+        }
+        if (anyUnanswered) { resolve({ answered: false, data: null }); return; }
+        resolve(firstEmpty || { answered: false, data: null });
       });
     });
   });
@@ -1989,7 +2035,7 @@ function probeRivestream(){
   }
   return new Promise(function(resolve){
     var done = false, settled = 0, anyAnswered = false, apiDone = false;
-    var m3u8Cands = [], nonM3u8Cands = [];
+    var m3u8Cands = [], nonM3u8Cands = [], verifiedCands = []; /* v6.138: verified backends accumulate for the union — no first-verified-wins */
     var manifestBusy = false, manifestTried = {};
     function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
     function finish(v){ if (done) return; done = true; abortAll(); resolve(v); }
@@ -2002,8 +2048,12 @@ function probeRivestream(){
       verifyStreamList(cand.list, 3000).then(function(v){
         manifestBusy = false;
         if (done) return;
-        if (v.verified) { finish({ ok: true, streams: cand.list, raw: cand.raw }); return; }
-        cand.manifestUnanswered = !!v.anyUnanswered;
+        /* v6.138: a verified backend is RECORDED, not finished on —
+           every backend answering in the deadline contributes its
+           list to the union in maybeDecide, so the menu cannot
+           depend on which backend verified first. */
+        if (v.verified) verifiedCands.push(cand);
+        else cand.manifestUnanswered = !!v.anyUnanswered;
         tryManifests();
         maybeDecide();
       });
@@ -2013,6 +2063,16 @@ function probeRivestream(){
       var i;
       for (i = 0; i < m3u8Cands.length; i++) { if (!manifestTried[m3u8Cands[i].idx]) { tryManifests(); return; } }
       if (!apiDone) return;
+      if (verifiedCands.length) {
+        verifiedCands.sort(function(a, b){ return a.idx - b.idx; });
+        var union = [], seenU = {}, j, s;
+        for (i = 0; i < verifiedCands.length; i++) {
+          var lst = verifiedCands[i].list;
+          for (j = 0; j < lst.length; j++) { s = lst[j]; if (s && s.url && !seenU[s.url]) { seenU[s.url] = true; union.push(s); } }
+        }
+        finish({ ok: true, streams: union, raw: verifiedCands[0].raw });
+        return;
+      }
       if (m3u8Cands.length) {
         var anyUnans = false;
         for (i = 0; i < m3u8Cands.length; i++) { if (m3u8Cands[i].manifestUnanswered) anyUnans = true; }
@@ -2101,7 +2161,7 @@ function probeThugtv(){
   }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
 }
 function fetchJSONProxy(url, ms){ return fetchJSON(WORKER + encodeURIComponent(url), ms); }
-function probeRW(srv){
+function probeRWInner(srv, bust){
   var provider = srv.rw;
   if (provider === "thugtv") return probeArenaHls();
   if (provider === "rivestream") return probeRivestream();
@@ -2109,6 +2169,9 @@ function probeRW(srv){
   var url;
   if (provider === "moviebox") url = streamsUrl(VELVET_API, provider);
   else url = streamsUrl(CASTLE_API, provider);
+  /* v6.138: the dead-recheck bypasses the list API's cache so the
+     second sample is genuinely fresh, not the same cached answer. */
+  if (bust) url += (url.indexOf("?") >= 0 ? "&" : "?") + "nocache=1";
   /* v6.112: direct and proxy legs race in parallel (4s API deadline,
      first answer with streams wins, the other is aborted — see
      raceJsonAnswers); the old sequential 8s + 8s walk is history.
@@ -2136,6 +2199,18 @@ function probeRW(srv){
       return { ok: false, streams: [], unreachable: false };
     });
   }).catch(function(){ return { ok: false, streams: [], unreachable: true }; });
+}
+/* v6.138 RECHECK-BEFORE-DEAD (his standing order): a resolved-dead
+   answer is never trusted on one sample — one fresh attempt runs
+   before the lane is judged dead, and the second answer stands.
+   Ok and unreachable answers pass through untouched (the chain
+   already retries unreachable). One wrapper covers every native
+   lane because probeLane calls only probeRW. */
+function probeRW(srv){
+  return probeRWInner(srv, false).then(function(r){
+    if (r.ok || r.unreachable) return r;
+    return probeRWInner(srv, true);
+  });
 }
 var PROBE = {};
 var bestIdx = -1;
@@ -3552,6 +3627,7 @@ var LANG_FILTER = { selectedLang: "eng", pmtMap: {}, lastFilter: null };
 var LANG_INFO = {};
 var CUR_LANG_INFO = null;
 var LANG_PROBE_BUSY = {};
+var LANG_PROBE_RETRIED = {}; /* v6.138: one PMT re-probe per title+lane on failure */
 function langKeyFor(srvId){ return srvId + "|" + MEDIA_TYPE + ":" + MEDIA_SEASON + ":" + MEDIA_EPISODE; }
 /* Path-based detection, per title+lane, from the PARSED streams:
    same unwrapped path across labels => one muxed file (PID switch);
@@ -3702,25 +3778,41 @@ function maybeProbePmt(srvId){
     if (!(st.force || st.format === "hls" || /\.m3u8/i.test(decUrl))) return;
     if (LANG_PROBE_BUSY[info.key]) return;
     LANG_PROBE_BUSY[info.key] = true;
-    probePmtLangs(srvId, st, function(langs){
-      LANG_PROBE_BUSY[info.key] = false;
-      info.probed = true;
-      /* v6.123: visible probe outcome — console + a one-line Settings
-         note on failure, instead of the silent single row. */
-      try { if (window.console && console.log) console.log("[nova-lang] PMT probe " + srvId + ": " + (langs ? langs.length : 0) + " language(s)"); } catch (e) {}
+    /* v6.138: one retry on a failed PMT probe before giving up — a
+       single flaked segment fetch must not freeze the menu at one
+       language for the whole load. BUSY stays held across the wait
+       so no duplicate probe can start. */
+    function onPmtResult(langs, isRetry){
+      try { if (window.console && console.log) console.log("[nova-lang] PMT probe " + srvId + ": " + (langs ? langs.length : 0) + " language(s)" + (isRetry ? " (retry)" : "")); } catch (e) {}
       if (langs && langs.length >= 2) {
+        LANG_PROBE_BUSY[info.key] = false;
+        info.probed = true;
         info.pmtLangs = langs;
         info.mode = "muxed";
         LANG_PROBE_NOTE = "";
         var have = false, k;
         for (k = 0; k < langs.length; k++) if (langs[k].code === LANG_FILTER.selectedLang) have = true;
         if (!have) LANG_FILTER.selectedLang = langs[0].code;
+      } else if (!isRetry && !LANG_PROBE_RETRIED[info.key]) {
+        LANG_PROBE_RETRIED[info.key] = true;
+        setTimeout(function(){
+          try {
+            if (CUR_LANG_INFO !== info || info.pmtLangs) { LANG_PROBE_BUSY[info.key] = false; info.probed = true; return; }
+            var st2 = curStreams[info.pickIdx] || curStreams[0];
+            if (!st2) { LANG_PROBE_BUSY[info.key] = false; info.probed = true; return; }
+            probePmtLangs(srvId, st2, function(l2){ onPmtResult(l2, true); });
+          } catch (e) { LANG_PROBE_BUSY[info.key] = false; info.probed = true; }
+        }, 1200);
+        return;
       } else {
+        LANG_PROBE_BUSY[info.key] = false;
+        info.probed = true;
         LANG_PROBE_NOTE = "Audio probe could not read this file — only the listed languages are shown.";
       }
       try { refreshSettingsIfOpen(); } catch (e) {}
       try { if (openPopId === "audioSheet") renderAudioSheet(); } catch (e) {}
-    });
+    }
+    probePmtLangs(srvId, st, function(langs){ onPmtResult(langs, false); });
   } catch (e) {}
 }
 var HLS_OPTS = { maxBufferLength: 30, renderTextTracksNatively: false,
