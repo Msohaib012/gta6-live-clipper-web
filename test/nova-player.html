@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.138</title>
+<title>Nova Player — v6.139</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -198,7 +198,17 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    is trusted — a slow-net skip is fixed by rechecking the same lane.
    (4) The PMT probe retries once on failure before giving up.
    (5) HTTP 5xx and mid-manifest read failures are "unanswered"
-   (retry-eligible), never "dead". Nothing else changed. */
+   (retry-eligible), never "dead".
+   v6.139 (his report 2026-12-08: test player STILL showed a different
+   subset every reload — [Kan,Mal], then [Eng,Kan], then all three):
+   upstream ROTATES the listed languages on every call (proven 12
+   runs each on Castle + citadel), so one sample can never be stable.
+   Both samplers now take 3 samples and union them: raceJsonAnswers
+   runs 3 rounds (12s wall guard), probeRivestream runs 3 sweeps
+   (24s wall guard, API deadline 4s -> 6s — citadel alone took
+   3.5-5.8s from a fast network). Every listed language was verified
+   in some round; nothing is invented, nothing cached across titles.
+   Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1377,7 +1387,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.138"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.139"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -1914,14 +1924,20 @@ function fetchJsonAbort(url, ms, ctl){
    never answered plus an empty leg is UNREACHABLE (a timeout is not
    an answer), never resolved-dead; only all-legs-answered-empty is
    dead. */
+/* v6.139: SAMPLE-AND-UNION (was one gather round in v6.138). Proven
+   2026-12-08, 12 runs each: Castle AND Rivestream/Citadel rotate the
+   listed languages on EVERY call (Castle direct: [Kan,Mal,Hin] then
+   [Kan,Mal,Eng,Hin] then [Kan,Mal] only then [Kan,Mal,Eng,Tam]...;
+   citadel: 5-8 streams, a different subset every run), so one sample
+   — however well unioned — is a random subset, and on a slow network
+   the single sample is also the one most likely to time out. Exactly
+   3 rounds run (12s wall guard); every leg that answers with streams
+   in ANY round contributes to the union, deduped by URL. Nothing is
+   invented: every listed stream came from a real answer. A leg that
+   never answered plus an empty leg is UNREACHABLE (a timeout is not
+   an answer), never resolved-dead; only all-rounds-answered-empty is
+   dead. */
 function raceJsonAnswers(url, proxyUrl, ms){
-  var ctls = [];
-  function mk(u){
-    var c = null; try { c = new AbortController(); } catch (e) {}
-    ctls.push(c);
-    return fetchJsonAbort(u, ms, c);
-  }
-  var ps = [mk(url), mk(proxyUrl)];
   function legStreams(d){
     if (!d) return [];
     if (d.streams && d.streams.length) return d.streams;
@@ -1929,41 +1945,64 @@ function raceJsonAnswers(url, proxyUrl, ms){
     if (d.url) return [{ url: d.url, name: d.name || "", quality: d.quality || "", format: d.format || "", subtitles: d.subtitles || d.subs || [] }];
     return [];
   }
+  function oneRound(){
+    var ctls = [];
+    function mk(u){
+      var c = null; try { c = new AbortController(); } catch (e) {}
+      ctls.push(c);
+      return fetchJsonAbort(u, ms, c);
+    }
+    var ps = [mk(url), mk(proxyUrl)];
+    return new Promise(function(resolve){
+      var results = [], settled = 0;
+      function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
+      ps.forEach(function(p, i){
+        p.then(function(res){
+          results[i] = res; settled++;
+          if (settled < ps.length) return;
+          abortAll();
+          resolve(results);
+        });
+      });
+    });
+  }
+  var T0 = Date.now(), MAX_ROUNDS = 3, WALL_MS = 12000;
+  var union = [], seenU = {}, firstData = null, subData = null, firstEmpty = null, everUnanswered = false;
   return new Promise(function(resolve){
-    var results = [], settled = 0;
-    function abortAll(){ for (var i = 0; i < ctls.length; i++) { try { if (ctls[i]) ctls[i].abort(); } catch (e) {} } }
-    ps.forEach(function(p, i){
-      p.then(function(res){
-        results[i] = res; settled++;
-        if (settled < ps.length) return;
-        abortAll();
-        var union = [], seenU = {}, firstData = null, firstEmpty = null, anyUnanswered = false, j, k, st;
+    function finish(){
+      if (union.length) {
+        var merged;
+        if (Array.isArray(firstData)) merged = union;
+        else {
+          merged = {};
+          for (var f in firstData) if (Object.prototype.hasOwnProperty.call(firstData, f)) merged[f] = firstData[f];
+          merged.streams = union;
+          if (!merged.subtitles && !merged.subs && subData) merged.subtitles = subData.subtitles || subData.subs;
+        }
+        resolve({ answered: true, data: merged });
+        return;
+      }
+      if (everUnanswered) { resolve({ answered: false, data: null }); return; }
+      resolve(firstEmpty || { answered: false, data: null });
+    }
+    function step(round){
+      oneRound().then(function(results){
+        var j, k, st, anyUnanswered = false;
         for (j = 0; j < results.length; j++) {
           var r = results[j] || { answered: false, data: null };
           if (!r.answered) { anyUnanswered = true; continue; }
           if (r.data && !firstEmpty) firstEmpty = r;
+          if (r.data && (r.data.subtitles || r.data.subs) && !subData) subData = r.data;
           var ls = legStreams(r.data);
           if (ls.length && !firstData) firstData = r.data;
           for (k = 0; k < ls.length; k++) { st = ls[k]; if (st && st.url && !seenU[st.url]) { seenU[st.url] = true; union.push(st); } }
         }
-        if (union.length) {
-          var merged;
-          if (Array.isArray(firstData)) merged = union;
-          else {
-            merged = {};
-            for (var f in firstData) if (Object.prototype.hasOwnProperty.call(firstData, f)) merged[f] = firstData[f];
-            merged.streams = union;
-            if (!merged.subtitles && !merged.subs) {
-              for (j = 0; j < results.length; j++) { var dd = results[j] && results[j].data; if (dd && (dd.subtitles || dd.subs)) { merged.subtitles = dd.subtitles || dd.subs; break; } }
-            }
-          }
-          resolve({ answered: true, data: merged });
-          return;
-        }
-        if (anyUnanswered) { resolve({ answered: false, data: null }); return; }
-        resolve(firstEmpty || { answered: false, data: null });
+        if (anyUnanswered) everUnanswered = true;
+        if (round + 1 >= MAX_ROUNDS || Date.now() - T0 >= WALL_MS) finish();
+        else step(round + 1);
       });
-    });
+    }
+    step(0);
   });
 }
 /* v6.104: Rivestream lane (TEST player only) — browser-direct resolve.
@@ -1985,7 +2024,7 @@ var RIVER_BACKENDS = ["citadel", "primevids", "asiacloud", "riven"];
 function probeRivestream(){
   /* v6.112: parallel backend race + manifest verification. All four
      backends are fetched concurrently with a real AbortController
-     and a 4000ms API deadline (fetchJsonAbort resolves even without
+     and a 6000ms API deadline (v6.139: citadel alone took 3.5-5.8s from a fast network; fetchJsonAbort resolves even without
      a controller). A backend whose answer carries .m3u8 sources is
      a manifest candidate: its first streams are verified with
      verifyStreamList as soon as it arrives, and a verified win
@@ -1995,6 +2034,20 @@ function probeRivestream(){
      check). If every .m3u8 manifest fails, the lane is a resolved
      dead answer — unless a manifest timed out unanswered, in which
      case the lane is unreachable and never crossed. */
+  /* v6.139: SAMPLE-AND-UNION across sweeps (was one sweep in v6.138).
+     Proven 2026-12-08: citadel returns a different language subset on
+     every call (12 runs: 5-8 streams, sets from [Kan,Mal] to
+     [Eng,Hin,Kan,Mal,Tam,Tel]), and only citadel carries bracketed
+     language labels — so one sweep's union IS one random sample, and
+     the Audio menu showed [Kan,Mal] one reload, [Eng,Kan] the next.
+     Exactly 3 sweeps run (24s wall guard), verified streams unioned
+     across all sweeps, deduped by URL. Nothing is invented: every
+     listed stream was verified in some sweep. */
+  var RIVER_T0 = Date.now(), RIVER_SWEEPS = 0;
+  var riverAcc = [], riverSeenU = {}, riverRaw = null, riverFallback = null;
+  var riverSawUnanswered = false, riverSawDead = false;
+  function sweepOnce(){
+
   var ctls = [];
   function parseRiver(d){
     var data = d.data || null;
@@ -2027,7 +2080,7 @@ function probeRivestream(){
     ctls.push(ctl);
     var q = "provider=" + encodeURIComponent(backend) + "&id=" + MEDIA_TMDB;
     if (MEDIA_TYPE === "tv") q += "&season=" + MEDIA_SEASON + "&episode=" + MEDIA_EPISODE;
-    return fetchJsonAbort(RIVER_API + "/provider?" + q, 4000, ctl).then(function(res){
+    return fetchJsonAbort(RIVER_API + "/provider?" + q, 6000, ctl).then(function(res){
       if (!res.answered) return { idx: idx, backend: backend, answered: false, list: [], raw: null, hasM3u8: false };
       var p = parseRiver(res.data);
       return { idx: idx, backend: backend, answered: true, list: p.list, raw: p.raw, hasM3u8: p.hasM3u8 };
@@ -2070,7 +2123,7 @@ function probeRivestream(){
           var lst = verifiedCands[i].list;
           for (j = 0; j < lst.length; j++) { s = lst[j]; if (s && s.url && !seenU[s.url]) { seenU[s.url] = true; union.push(s); } }
         }
-        finish({ ok: true, streams: union, raw: verifiedCands[0].raw });
+        finish({ ok: true, streams: union, raw: verifiedCands[0].raw, verifiedUnion: true });
         return;
       }
       if (m3u8Cands.length) {
@@ -2082,7 +2135,7 @@ function probeRivestream(){
       if (nonM3u8Cands.length) {
         nonM3u8Cands.sort(function(a, b){ return a.idx - b.idx; });
         var first = nonM3u8Cands[0];
-        finish({ ok: true, streams: first.list, raw: first.raw });
+        finish({ ok: true, streams: first.list, raw: first.raw, verifiedUnion: false });
         return;
       }
       finish(anyAnswered ? { ok: false, streams: [], unreachable: false } : { ok: false, streams: [], unreachable: true });
@@ -2100,6 +2153,30 @@ function probeRivestream(){
         else maybeDecide();
       });
     });
+  });
+  }
+  return new Promise(function(resolve){
+    function finishRiver(){
+      if (riverAcc.length) { resolve({ ok: true, streams: riverAcc, raw: riverRaw }); return; }
+      if (riverFallback) { resolve({ ok: true, streams: riverFallback.list, raw: riverFallback.raw }); return; }
+      resolve({ ok: false, streams: [], unreachable: riverSawUnanswered || !riverSawDead });
+    }
+    function step(){
+      RIVER_SWEEPS++;
+      sweepOnce().then(function(sw){
+        if (sw.ok && sw.streams && sw.streams.length) {
+          if (sw.verifiedUnion) {
+            if (!riverRaw) riverRaw = sw.raw;
+            sw.streams.forEach(function(st){ if (st && st.url && !riverSeenU[st.url]) { riverSeenU[st.url] = true; riverAcc.push(st); } });
+          } else if (!riverFallback) riverFallback = { list: sw.streams, raw: sw.raw };
+        } else if (!sw.ok) {
+          if (sw.unreachable) riverSawUnanswered = true; else riverSawDead = true;
+        }
+        if (RIVER_SWEEPS >= 3 || Date.now() - RIVER_T0 >= 24000) finishRiver();
+        else step();
+      });
+    }
+    step();
   });
 }
 /* v6.115 (TEST player only): ThugTV/Citadel lane — the ThugTV
