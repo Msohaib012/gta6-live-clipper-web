@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- pages-rebuild 2026-12-01 19:25 PKT: v6.100 -->
-<title>Nova Player — v6.140</title>
+<title>Nova Player — v6.141</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com">
@@ -217,7 +217,18 @@ button:focus-visible,#seekTrack:focus-visible{outline:2px solid rgba(255,255,255
    sorted by fixed language priority + quality + URL, so the same
    set always renders in the same order with the same default.
    Honest limit: a language upstream never returns in any round up
-   to the cap still cannot appear. Nothing else changed. */
+   to the cap still cannot appear.
+   v6.141 (cloud check 2026-12-08: Velvet failed over to Prime correctly
+   but stayed UNcrossed in the menu, and a manual Velvet tap fell back
+   without crossing either — v6.139 HAD crossed it): the sampler
+   verdict rule, not the marking code, had flipped. everUnanswered /
+   riverSawUnanswered were sticky across ALL rounds/sweeps, so one
+   flaky leg vetoed a conclusive empty answer (Velvet: direct leg
+   never answers from some networks, proxy leg answers empty every
+   round). Now a conclusive empty answer in any round/sweep is the
+   verdict (dead, crossed); unreachable survives only when no leg or
+   backend ever answered at all. Sampling, union, order and no-store
+   unchanged. Nothing else changed. */
 #frm.nxsha-scale{transform-origin:0 0}
 /* v6.124: .lane-fs = the fullscreen fallback, extended from Nxsha-only
    (v6.121) to nxsha + vidrift (Rift/Vidly removed v6.128). Same mechanics: only
@@ -1396,7 +1407,7 @@ function paintMetaTitles(){
   if (dp){ var pills = '<span>' + META.kind + '</span>'; if (META.genres && META.genres.length) pills += '<span>' + META.genres[0] + '</span>'; if (META.year) pills += '<span>' + META.year + '</span>'; dp.innerHTML = pills; }
   var pp = $("pPills");
   if (pp) pp.innerHTML = (META.genres || []).slice(0, 4).map(function(g){ return "<span>" + g + "</span>"; }).join("");
-  try { document.title = META.title + " — Nova Player v6.140"; } catch(e){}
+  try { document.title = META.title + " — Nova Player v6.141"; } catch(e){}
 }
 /* v6.5: slow-network-proof metadata fetch. The v6.4 fetch used one 8s
    timeout; the 322KB Swapped chunk needs ~13s at the user's measured
@@ -2034,8 +2045,18 @@ function raceJsonAnswers(url, proxyUrl, ms){
         resolve({ answered: true, data: merged });
         return;
       }
-      if (everUnanswered) { resolve({ answered: false, data: null }); return; }
-      resolve(firstEmpty || { answered: false, data: null });
+      /* v6.141: a conclusive empty answer in ANY round is the verdict — a
+         single flaky leg must not veto it. everUnanswered used to poison
+         the whole multi-round sample: Velvet's direct leg never answers
+         from some networks while the proxy leg answers empty every
+         round, so the lane resolved unreachable forever and never
+         earned its cross (v6.140 cloud check, Fight Club 550). Only
+         when NO leg ever answered with data is the lane unreachable
+         (firstEmpty null) — the slow-net case the v6.80 rule protects.
+         The probeRW dead-recheck still runs a fresh bust sampling
+         before a dead verdict is trusted. */
+      if (firstEmpty) { resolve(firstEmpty); return; }
+      resolve({ answered: false, data: null });
     }
     function step(round){
       oneRound().then(function(results){
@@ -2214,7 +2235,11 @@ function probeRivestream(){
     function finishRiver(){
       if (riverAcc.length) { resolve({ ok: true, streams: sortProbeStreams(riverAcc), raw: riverRaw }); return; }
       if (riverFallback) { resolve({ ok: true, streams: sortProbeStreams(riverFallback.list), raw: riverFallback.raw }); return; }
-      resolve({ ok: false, streams: [], unreachable: riverSawUnanswered || !riverSawDead });
+      /* v6.141: same rule as raceJsonAnswers — any sweep that resolved
+         dead (backends answered, no streams) is conclusive; one
+         unreachable sweep must not veto the cross. Unreachable only
+         when no sweep ever resolved dead. */
+      resolve({ ok: false, streams: [], unreachable: !riverSawDead });
     }
     function step(){
       RIVER_SWEEPS++;
